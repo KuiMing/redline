@@ -179,7 +179,7 @@ export class CardPlayMixin {
       if (!isRecord(refreshed)) {
         return false;
       }
-      choice.clear();
+      for (const key of Object.keys(choice)) delete choice[key];
       Object.assign(choice, refreshed);
       this.pending_choice = null;
       return true;

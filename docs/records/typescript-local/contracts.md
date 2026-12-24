@@ -66,6 +66,8 @@
 | `resolve_choice`、`cancel_choice` | 皆須最新 `choice_id`。解決用 `index`（單值或陣列）或 `target_player_ids`；借牌可同傳單一索引與目標。地圖若在選待決目標，送 `{"action":"resolve_choice","choice_id":"C","index":0}`，不是額外建立或瓦解。舊 ID 回 `Stale pending choice`。 |
 | `ai_public_hold`、`ack_ai_red_army` | 前者傳布林 `enabled`，後者不帶參數。由房間處理公開等待與確認。最後一條要求等待的連線斷開即解除等待。 |
 
+地圖卡牌按出牌順序結算。前一個選擇完成後，伺服器會依最新地圖重新計算下一張牌的合法目標。AI 回答 `multi_card_choice` 時取 `min_count` 張；若未指定或為 `null`，則取 `count` 張。明確指定 `min_count: 0` 時可不選牌。
+
 `Session` 以 `choice_id` 對應反應期限：10 秒未答視為不取消（索引 0）。AI 依 `packages/ai/index.ts` 選動作，間隔 3 秒，公開確認最多等 10 秒。`packages/ai/index.test.ts` 檢查候選與目標，不是計時測試。
 
 格式檢查不代表動作合法。`dispatch.test.ts` 區分待決當事人跨回合回答與取消；`tests/e2e/game.test.ts` 的地圖案例檢查第二條連線和換手，不操作外部圖磚。更多範圍與缺口見 [Python 測試對照](python-tests.md)。

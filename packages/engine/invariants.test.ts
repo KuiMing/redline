@@ -207,6 +207,31 @@ test("shared draws reveal each private hand and log only to its owner after relo
   expect(() => game.project("unknown")).toThrow("Unknown player");
 });
 
+test("confirming a build activates a queued 內應間諜 and resolves its refreshed target", () => {
+  let game = start();
+  const [actor, , enemy] = game.players;
+  actor.base = "香港城";
+  actor.organizations = { 香港城: 1 };
+  enemy.organizations = { 北京: 1, 赤柱: 1, 赤臘角: 1 };
+  actor.hand = [card(game, "組織經驗丙"), card(game, "內應間諜")];
+  expect(play(game, 0).pending_choice).toBe(true);
+  expect(
+    apply(game, actor.id, { action: "play_card", mode: "action", index: 0, target_player_id: enemy.id }),
+  ).toMatchObject({ pending_choice: true });
+  expect(game.project(actor.id).pending_choice.interaction_kind).toBe("build_organization");
+  expect(game._queued_card_build_choices[0].targets).toMatchObject([{ town: "赤柱" }]);
+
+  game = reload(game);
+  expect(answer(game, actor.id, 0)).toMatchObject({ town: "澳門", pending_choice: true });
+  const choice = game.project(actor.id).pending_choice;
+  expect(choice.interaction_kind).toBe("dissolve_organization");
+  const target = choice.targets.findIndex(({ town }: { town: string }) => town === "赤臘角");
+  expect(target).toBeGreaterThanOrEqual(0);
+  expect(answer(game, actor.id, target).success).toBe(true);
+  expect(game.pending_choice).toBeNull();
+  expect(game.players[2].organizations).toEqual({ 北京: 1, 赤柱: 1 });
+});
+
 test("repeated projections recompute legal build towns without changing the saved choice or RNG", () => {
   const game = start();
   game.players[0].hand = game._take_static_purchase_cards("宣傳家");

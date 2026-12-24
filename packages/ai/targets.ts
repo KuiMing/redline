@@ -11,7 +11,7 @@ type PendingChoice = {
   targets?: Target[];
   multi_select?: boolean;
   count?: number;
-  min_count?: number;
+  min_count?: number | null;
   cards?: unknown[];
 };
 
@@ -53,7 +53,7 @@ export function assess(opponents: PublicThreat[]) {
         return ranked[0] ?? 0;
       }
       if (choice.type === "multi_card_choice") {
-        const count = Math.min(choice.min_count ?? 0, choice.cards?.length ?? 0);
+        const count = Math.min(choice.min_count ?? choice.count ?? 0, choice.cards?.length ?? 0);
         return Array.from({ length: count }, (_, i) => i);
       }
       return 0;

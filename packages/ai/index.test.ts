@@ -194,6 +194,7 @@ const targets = [{ id: "a" }, { id: "b" }, { player_id: "c" }, { id: "b" }];
 it.each([
   { choice: { type: "target_choice", targets }, answer: 2 },
   { choice: { type: "target_choice", targets, multi_select: true, count: 2 }, answer: [1, 2] },
+  { choice: { type: "multi_card_choice", cards: ["x", "y", "z"], count: 2 }, answer: [0, 1] },
   { choice: { type: "multi_card_choice", cards: ["x", "y", "z"], min_count: 2, count: 3 }, answer: [0, 1] },
   { choice: { type: "multi_card_choice", cards: ["x", "y", "z"], min_count: 0, count: 3 }, answer: [] },
   { choice: { type: "reaction_choice", options: ["cancel", "allow"] }, answer: 0 },

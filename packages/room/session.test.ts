@@ -314,6 +314,23 @@ it("reports the borrowed 企業人脈 slot and movement to its owner, not the pr
   expect(peer.last().last_action_result).toBeUndefined();
 });
 
+it("resolves a mandatory two-card event discard and schedules the next AI decision", () => {
+  const { room, fire, next } = fixture(true);
+  const red = room.game.players[0];
+  red.hand.push(
+    new Card("樂捐者", "money", { money: 1 }),
+    new Card("追隨者", "propaganda", { propaganda: 1 }),
+  );
+  const keep = red.hand[2].cardInstanceId;
+  room.game._apply_event_effect_discard_self(red, 2, "failure");
+  expect(room.game.project(red.id).pending_choice).toMatchObject({ count: 2, min_count: null });
+
+  fire();
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.game.players[0].hand.map((card) => card.cardInstanceId)).toEqual([keep]);
+  expect(next()?.at).toBe(Date.now() + 3000);
+});
+
 it("disposing a room cancels the pending deadline and invalidates all clients", () => {
   const { room, connect, next } = fixture();
   const actor = connect("a");
