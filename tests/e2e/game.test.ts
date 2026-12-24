@@ -143,7 +143,7 @@ describe("unmodified browser client", () => {
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
       "/static/app.js?v=game-port-2", "/static/hotseat_core.js?v=player-progress-1",
-      "/static/controller_ui.js?v=game-port-2",
+      "/static/controller_ui.js?v=game-port-2", "/static/hotseat_ui.js?v=game-port-1",
     ]));
     if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=player-progress-1");
     await liberalBase(page);
@@ -445,6 +445,40 @@ describe("unmodified browser client", () => {
     expect(seats.map((s) => s.controller)).toEqual(controllers);
     return { page, bridge, seats };
   }
+
+  test("a late pad claim cannot reopen the confirmed faction before the lobby refresh", async () => {
+    const { page, seats, bridge } = await pairedLobby(pads);
+    const resumeRoster = bridge.pauseNewConnections();
+    await ready(page, 0);
+    await page.waitForFunction(id => window.RedlineSession?.current().playerId === id, seats[1].player_id);
+    await page.locator("#factionPicker").waitFor();
+    await choose(page, "#factionList", "臺灣");
+    await choose(page, "#factionVariantList", "綠線");
+    await page.click('[data-base-town="臺北"]');
+
+    // Let the real POST succeed, but keep the last pre-selection lobby visible to the pad.
+    let release!: () => void;
+    const refresh = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/lobby/*", async route => {
+      await refresh;
+      await route.continue();
+    });
+    try {
+      await page.click("#confirmFactionBtn");
+      await page.locator("#factionPicker").waitFor({ state: "hidden" });
+      expect(await page.isDisabled("#toggleReadyBtn")).toBe(true);
+      resumeRoster();
+      await page.waitForFunction(id => window.RedlineController.getState().controller.owned === id, pads[1]);
+      // The 1.5 s lobby poll spans multiple 400 ms handoff checks.
+      await page.waitForRequest("**/lobby/*");
+      expect(await page.isVisible("#factionPicker")).toBe(false);
+    } finally {
+      release();
+    }
+    await page.click("#toggleReadyBtn");
+    await page.waitForFunction(id => window.RedlineSession?.current().playerId === id, seats[0].player_id);
+    await page.locator("#startGameBtn:enabled").waitFor();
+  }, 45_000);
 
   test("mock Bridge reserves Beijing for the fourth local seat and hands back to the host", async () => {
     const { page, seats } = await pairedLobby([...pads, "L24802-00000003", "R24803-00000004"]);

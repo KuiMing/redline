@@ -37,13 +37,21 @@ export function mockBridge(devices = pads) {
     }
   }
 
+  let rosterGate: Promise<void> | undefined;
+  function pauseNewConnections() {
+    let resume!: () => void;
+    rosterGate = new Promise<void>(resolve => { resume = resolve; });
+    return () => { rosterGate = undefined; resume(); };
+  }
+
   function connect(socket: WebSocketRoute) {
     socket.onClose(() => {
       clients.delete(socket);
       publish();
     });
-    socket.onMessage((message) => {
+    socket.onMessage(async (message) => {
       const { type, controller } = JSON.parse(message.toString());
+      if (type === "hello" && rosterGate) await rosterGate;
       if (type === "hello") clients.set(socket, null);
       else {
         const ok =
@@ -99,5 +107,5 @@ export function mockBridge(devices = pads) {
     held.set(controller, keys);
   }
 
-  return { connect, press, hold, tick, foreign, unclaimed, reset: () => clients.clear() };
+  return { connect, press, hold, tick, foreign, unclaimed, pauseNewConnections, reset: () => clients.clear() };
 }

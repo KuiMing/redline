@@ -946,13 +946,14 @@ html[data-hotseat="masked"] #hotseatMask { display: flex; }
       if (ready && !ready.disabled && ctlApi() && ctlApi().focusElement(ready)) clearIntent();
       return;
     }
-    if (hs.seqBusy || typeof window.openFactionPickerModal !== 'function') return;
+    // resumeStoredGame opens the picker. A late claim can still see the old lobby
+    // between a successful confirmation and its refresh; never reopen it here.
+    if (hs.seqBusy || !pickerShown()) return;
     hs.seqBusy = true;
     (async () => {
       try {
-        const opened = pickerShown() || await window.openFactionPickerModal();
-        if (!opened) return;
         await nextPaint();
+        if (!pickerShown()) return;
         const first = document.querySelector('#factionPicker #factionList .faction-choice-btn:not(:disabled)');
         if (first && ctlApi() && ctlApi().focusElement(first)) clearIntent();
       } finally { hs.seqBusy = false; }
