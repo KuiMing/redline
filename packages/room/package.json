@@ -1,0 +1,8 @@
+{
+  "name": "@redline/room",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "csv-parse": "6.2.1"
+  }
+}

@@ -1,0 +1,275 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Game } from "../engine/game.ts";
+import { Card } from "../engine/models.ts";
+import { GameRandom } from "../engine/random.ts";
+import { snapshot } from "../engine/snapshot.ts";
+import type { Data } from "../engine/collections.ts";
+import { Session, type Deadline } from "./session.ts";
+
+const presentation = { factions: { categories: [] }, cardPresentation: { cards: {} } };
+
+function fixture(ai = false) {
+  const game = new Game(
+    [
+      ["a", "Actor"],
+      ["b", "Betty"],
+      ["c", "Chris"],
+    ],
+    "sample_53",
+    { a: "red_army", b: "taiwan_green", c: "mongol" },
+    new GameRandom(57),
+    { a: "北京", b: "臺北", c: "烏蘭巴托" },
+  );
+  game.current_player_index = 0;
+  game.round_start_player_index = 1;
+  game.pending_choice = null;
+  game.current_event = { name: "Idle", type: "idle" };
+  game.event_progress = null;
+  game.event_modifiers = [];
+  game.ai_red_army_player_id = ai ? "a" : null;
+  function card(name: string) {
+    const def = game.structured_cards.find((c: Data) => c.name === name);
+    if (!def) throw new Error(name);
+    return new Card(name, def.type, def.resources);
+  }
+  for (const p of game.players) {
+    p.hand = ai ? [] : [card(p.id === "a" ? "領導" : "爆料黑幕")];
+    p.resources = { money: 0, propaganda: 0 };
+  }
+  if (ai) {
+    game.players[0].hand = [new Card("追隨者", "propaganda", { propaganda: 1 })];
+    game.players[0].moves_left = 0;
+    game.purchase_area = [];
+  }
+  let deadline: Deadline | null = null;
+  const room = new Session(game, presentation, (next) => {
+    deadline = next;
+  });
+  function connect(id: string) {
+    const messages: Data[] = [];
+    const client = room.connect(id, (view) => messages.push(structuredClone(view)))!;
+    return { ...client, messages, last: () => messages.at(-1)! };
+  }
+  function fire() {
+    if (!deadline) throw new Error("No pending deadline");
+    const { at, run } = deadline;
+    vi.setSystemTime(Math.max(Date.now(), at));
+    run();
+  }
+  return { room, connect, fire, next: (): Deadline | null => deadline };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1000);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const play = { action: "play_card", index: 0, mode: "action" };
+const advance = { action: "advance" };
+const hold = { action: "ai_public_hold", enabled: true };
+const ack = { action: "ack_ai_red_army" };
+
+it("commits once across same-seat connections, rolls back invalid moves and rejects stale commands", () => {
+  const { room, connect, next } = fixture();
+  const tab = connect("a"),
+    map = connect("a"),
+    guest = connect("b");
+  const before = snapshot(room.game);
+  guest.message(advance);
+  tab.message({ action: "buy_cards", indices: [0, 1] });
+  tab.message({ action: "play_card", mode: "resource", index: -1 });
+  expect(tab.last().error).toBeTruthy();
+  expect(guest.last().error).toBe("Not your turn");
+  expect(snapshot(room.game)).toStrictEqual(before);
+  expect(room.revision).toBe(0);
+  expect(room.connect("unknown", vi.fn())).toBeNull();
+  tab.message(advance);
+  map.message(advance);
+  expect(map.last().error).toBe("Not your turn");
+  expect(tab.last().revision).toBe(1);
+  expect(guest.last().revision).toBe(1);
+  tab.close();
+  tab.message(advance);
+  guest.message(advance);
+  expect(map.last().revision).toBe(2);
+  expect(tab.last().revision).toBe(1);
+  expect(connect("a").last()).toEqual({ ...map.last(), last_action_result: undefined });
+  expect(next()).toBeNull();
+});
+
+it("keeps choices private and gives each responder a fresh 10 seconds; no stale or double settlement", () => {
+  const { room, connect, next, fire } = fixture();
+  const actor = connect("a"),
+    first = connect("b"),
+    second = connect("c");
+  actor.message(play);
+  const one = next()!;
+  expect(one.at).toBe(11000);
+  expect(actor.last().pending_choice).toMatchObject({
+    cards: [],
+    choice_id: null,
+    options: [],
+    targets: [],
+    towns: [],
+  });
+  expect(first.last().pending_choice.cards).toHaveLength(1);
+  expect(second.last().pending_choice.cards).toEqual([]);
+  first.close();
+  vi.setSystemTime(5000);
+  expect(connect("b").last().pending_choice.choice_id).toBe(first.last().pending_choice.choice_id);
+  expect(next()).toBe(one);
+  fire();
+  const two = next()!;
+  expect(two.at).toBe(21000);
+  expect(second.last().pending_choice.player_id).toBe("c");
+  one.run();
+  expect(room.revision).toBe(2);
+  fire();
+  two.run();
+  expect(next()).toBeNull();
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.revision).toBe(3);
+  expect(room.game.action_log.filter((line) => line.includes("timed out"))).toHaveLength(2);
+  expect(room.game.players[0].hand).toHaveLength(1);
+});
+
+it("accepts a real cancel before the deadline and ignores the queued timeout", () => {
+  const { room, connect, next } = fixture();
+  room.game.players[2].hand = [];
+  const actor = connect("a"),
+    first = connect("b");
+  actor.message(play);
+  const queued = next()!;
+  const choice_id = first.last().pending_choice.choice_id;
+  first.message({ action: "resolve_choice", index: 1, choice_id });
+  expect(first.last().error).toBeUndefined();
+  expect(actor.last().last_action_result).toMatchObject({
+    canceled: true,
+    canceled_card: "領導",
+    reaction_card: "爆料黑幕",
+  });
+  first.message({ action: "resolve_choice", index: 1, choice_id });
+  expect(first.last().error).toBeTruthy();
+  queued.run();
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.game.players[0].hand).toHaveLength(0);
+  expect(room.revision).toBe(2);
+  expect(next()).toBeNull();
+});
+
+it("shares the reveal, outcome and resource reward without showing the card put on the bottom", () => {
+  const { room, connect } = fixture();
+  const player = room.game.players[1];
+  room.game.current_player_index = 1;
+  player.faction_id = "aomen";
+  player.hand = [new Card("Private card", "command")];
+  player.deck.draw_pile = [new Card("追隨者", "propaganda", { propaganda: 1 })];
+  const actor = connect("b"),
+    peer = connect("a");
+  const guess = room.game._top_card_cost_total(player.deck.draw_pile[0]) % 2 ? "odd" : "even";
+  actor.message({ action: "faction_action", name: "賭徒耳語", guess });
+  expect(actor.last().last_action_result).toMatchObject({
+    name: "賭徒耳語",
+    hit: true,
+    revealed_card: "追隨者",
+    reward: { money: 3, propaganda: 3 },
+  });
+  expect(peer.last().last_action_result).toEqual(actor.last().last_action_result);
+  expect(JSON.stringify(peer.last())).not.toContain("Private card");
+  expect(JSON.stringify(peer.last())).not.toContain("cardInstanceId");
+});
+
+it("reports the borrowed 企業人脈 slot and movement to its owner, not the private choice to peers", () => {
+  const { room, connect } = fixture();
+  const game = room.game;
+  game.players[0].hand = [new Card("企業人脈", "command")];
+  game.players[1].hand = [];
+  game.players[2].hand = [];
+  game.purchase_area = [
+    ...game._static_purchase_cards(),
+    new Card("合作談判", "command", { propaganda: 1 }),
+    new Card("交通經驗乙", "transport", { money: 2 }),
+    new Card("模仿戰術", "command", { propaganda: 2 }),
+  ];
+  const actor = connect("a"),
+    peer = connect("b");
+  actor.message(play);
+  const choice = actor.last().pending_choice;
+  expect(choice.choice_key).toBe("use_purchase_area_card");
+  expect(peer.last().pending_choice.cards).toEqual([]);
+  expect(peer.last().last_action_result).toBeUndefined();
+  const index = choice.cards.findIndex((entry: Data) => entry.name === "交通經驗乙");
+  actor.message({ action: "resolve_choice", index, choice_id: choice.choice_id });
+  expect(actor.last().pending_choice).toBeNull();
+  expect(actor.last().players[0].moves_left).toBe(4);
+  expect(actor.last().last_action_result).toEqual({
+    success: true,
+    chosen_card: "交通經驗乙",
+    purchase_index: 7,
+    zone_label: "購買區槽位 8",
+  });
+  expect(peer.last().last_action_result).toBeUndefined();
+});
+
+it("disposing a room cancels the pending deadline and invalidates all clients", () => {
+  const { room, connect, next } = fixture();
+  const actor = connect("a");
+  actor.message(play);
+  const stale = next()!;
+  room.dispose();
+  stale.run();
+  actor.message(advance);
+  expect(room.revision).toBe(1);
+  expect(next()).toBeNull();
+  expect(room.connect("a", vi.fn())).toBeNull();
+});
+
+it.each(["confirm", "timeout", "disconnect"])(
+  "paces AI actions and releases the public display only once: %s",
+  (release) => {
+    const { room, connect, next, fire } = fixture(true);
+    const display = connect("b"),
+      other = connect("c");
+    expect(room.connect("a", vi.fn())).toBeNull();
+    display.message(hold);
+    other.message(hold);
+    display.message(ack);
+    const initial = next()!;
+    fire();
+    expect(room.game.players[0].hand).toHaveLength(0);
+    expect(next()!.at - Date.now()).toBe(3000);
+    expect(display.last().ai_red_army.public_report.steps).toHaveLength(1);
+    expect(JSON.stringify(display.last().ai_red_army.public_report)).not.toContain("cardInstanceId");
+    initial.run();
+    fire();
+    expect(display.last().ai_red_army.awaiting_ack).toEqual({ turn: 1, timeout_seconds: 10 });
+    expect(room.game.current_player().id).toBe("a");
+    const waiting = next()!;
+    expect(waiting.at - Date.now()).toBe(10000);
+    other.close();
+    vi.setSystemTime(Date.now() + 1500);
+    const reconnected = connect("c");
+    expect(reconnected.last().ai_red_army.awaiting_ack).toEqual({ turn: 1, timeout_seconds: 10 });
+    reconnected.message(hold);
+    expect(next()!.at).toBe(waiting.at);
+    reconnected.close();
+    expect(next()!.at).toBe(waiting.at);
+    if (release === "confirm") {
+      display.message(ack);
+      display.message(ack);
+    } else if (release === "disconnect") display.close();
+    if (release !== "timeout") expect(next()!.at).toBeLessThanOrEqual(Date.now());
+    const final = next()!;
+    fire();
+    expect(room.game.current_player().id).toBe("b");
+    const revision = room.revision;
+    final.run();
+    waiting.run();
+    expect(room.revision).toBe(revision);
+    expect(room.game.turn).toBe(2);
+    room.dispose();
+    expect(next()).toBeNull();
+  },
+);

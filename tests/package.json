@@ -1,0 +1,5 @@
+{
+  "name": "@redline/tests",
+  "private": true,
+  "type": "module"
+}

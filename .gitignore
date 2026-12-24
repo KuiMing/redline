@@ -1,3 +1,8 @@
+# Local TypeScript server
+node_modules/
+test-results/
+playwright-report/
+
 # Python cache / local tooling
 __pycache__/
 *.py[cod]

@@ -1,6 +1,6 @@
 # Redline
 
-Redline 是一個以瀏覽器 UI 與 Python WebSocket 伺服器實作的不對稱政治策略桌遊。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
+Redline 是一款在瀏覽器中遊玩的不對稱政治策略桌遊。遊戲伺服器可選本機 TypeScript 版或原有的 Python 版。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
 
 **不會玩、想知道畫面上要點哪裡？** 請看配有真實截圖的 [`docs/PLAYER_GUIDE.md`](docs/PLAYER_GUIDE.md)（玩家手冊）。
 
@@ -12,7 +12,32 @@ Redline 是一個以瀏覽器 UI 與 Python WebSocket 伺服器實作的不對�
 
 ## 啟動遊戲服務
 
-以下三種方式，依方便程度排列。Apple Silicon Mac 也可以試用[不需安裝任何工具的測試版 App](#macos-測試版-appdmg未簽署)。
+本機開發可用 TypeScript 版。下方方式一至三使用 Python 版。Apple Silicon Mac 也可以試用[不需安裝任何工具的測試版 App](#macos-測試版-appdmg未簽署)。
+
+### 本機 TypeScript 版
+
+使用 Node.js 22.17 以上版本與 pnpm 10.34.10。在專案根目錄執行 `corepack enable pnpm`，由 `package.json` 指定 pnpm 版本。若沒有 Corepack，可將下列命令中的 `pnpm` 換成 `npx -y pnpm@10.34.10`，不必全域安裝。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+在同一台電腦開啟 `http://127.0.0.1:8100/`。伺服器只監聽 `127.0.0.1`，**其他區網裝置無法加入**。若 8100 已被占用，可用 `PORT=8101 pnpm dev`，並改開 `http://127.0.0.1:8101/`。
+
+- 遊戲本身不需要 Python 或 Docker。`pnpm dev` 不會啟動選用的 [Python MCP Server](docs/mcp_server.md#連到本機-typescript-版) 或 [Joy-Con Bridge](docs/joycon_controller.md#搭配本機-typescript-版macos)（預設 8000）。
+- Leaflet 與遊戲資料由本機提供。原有的 OpenFreeMap 底圖與 Google Fonts 仍會嘗試連網；離線時可用遊戲標記與系統字型。
+- 房間只存在記憶體中。伺服器仍在執行時，重新整理頁面可重連。**停止或重啟伺服器會清空房間**。要切回 Python，按 `Ctrl+C` 停止 Node.js，再依下方方式一、二或三啟動並重新開房。
+
+**驗證**：在專案根目錄執行 `pnpm typecheck` 和 `pnpm test`。要分開檢查回放或房間相關行為，可執行 `pnpm test:replay` 或 `pnpm test:room`。
+
+```bash
+pnpm exec playwright install chromium  # 首次執行瀏覽器測試前
+uv sync --frozen                       # 完整 E2E 需要 Python MCP Client，遊戲啟動不用
+pnpm test:e2e
+```
+
+`pnpm test:e2e` 會在獨立的本機埠啟動 Node.js，不必先跑 `pnpm dev`。若只測模擬手把，執行 `pnpm test:e2e -t "mock Bridge"`，不需要 Python。截圖與紀錄放在終端機列出的 `Local E2E evidence` 暫存目錄。
 
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
@@ -46,7 +71,7 @@ uv run uvicorn server.main:app --host 0.0.0.0 --port 8000
 `http://127.0.0.1:8000`；同一區網的其他人可以用 `http://<這台電腦的區網 IP>:8000` 加入，
 Lobby 畫面也會顯示這個網址。想讓 Agent 陪玩的話，另外開 MCP（見下方「給 Agent 用的 MCP」）。
 
-以上三種都只能跑單一 worker／單一 container（房間與遊戲狀態存在該 process 的記憶體
+上述三種 Python 啟動方式都只能跑單一 worker／單一 container（房間與遊戲狀態存在該 process 的記憶體
 中，重開就會消失）。跑 `scripts/validate/validate_*_browser.py` 這類需要 `/test/*` 端點的
 驗證腳本時，方式三要另外加 `ENABLE_TEST_ROUTES=true`（不開的話 `/test/*` 一律回傳 404）。
 
@@ -82,7 +107,7 @@ Lobby 畫面也會顯示這個網址。想讓 Agent 陪玩的話，另外開 MCP
 **行為與限制**：
 
 - 只綁 `127.0.0.1`，同一區網的其他裝置連不進來，因此 Lobby 顯示的區網網址在這個模式下無法使用。需要區網連線時，請從終端機以 `REDLINE_APP_BIND_HOST=0.0.0.0 /Applications/REDLINE.app/Contents/MacOS/REDLINE` 啟動（遊戲伺服器沒有存取驗證，請只在信任的網路使用）。
-- 遊戲伺服器拒絕不是 `127.0.0.1:<實際埠>`／`localhost:<實際埠>` 的 `Host`，也拒絕其他網站的 `Origin`（HTTP 與 WebSocket 都是），防止你瀏覽的網頁連進本機遊戲；沒有 `Origin` 的本機工具不受影響。這個防護只在 App 中啟用，Docker 與 `uv run` 的行為不變。開放區網時 `Host` 只接受實際埠上的 IP 位址（IPv4、加方括號的 IPv6）或 loopback 名稱，不接受網域名稱，`Origin` 仍須同源。
+- 遊戲伺服器拒絕不是 `127.0.0.1:<實際埠>`／`localhost:<實際埠>` 的 `Host`，也拒絕其他網站的 `Origin`（HTTP 與 WebSocket 都是），防止你瀏覽的網頁連進本機遊戲；沒有 `Origin` 的本機工具不受影響。Python 版只在 App 中啟用這個防護，Docker 與 `uv run` 的行為不變。開放區網時 `Host` 只接受實際埠上的 IP 位址（IPv4、加方括號的 IPv6）或 loopback 名稱，不接受網域名稱，`Origin` 仍須同源。
 - 遊戲優先使用 18100–18109 埠，都被佔用時改用系統分配的埠。同時只能開一個 REDLINE；再開一次會切換到已開啟的視窗。
 - 瀏覽器儲存（localStorage）綁連接埠。換埠時，只有配樂音量、Joy-Con 控制器設定與顯示模式會由 `~/Library/Application Support/REDLINE/settings.json` 帶過去，**不是全部的 localStorage**；關閉 App 前約 2 秒內的變更可能來不及存。重連憑證、席位與裝置 id 刻意不搬移也不寫入該檔，因為房間在關閉 App 時就消失了。
 - 房間與對局狀態存在記憶體中，關閉 App 就會消失。
@@ -116,6 +141,8 @@ App 與 DMG 都附有 `THIRD-PARTY-NOTICES.txt`（由 `packaging/macos/generate_
 
 ### 給 Agent 用的 MCP
 
+本機 TypeScript 版請將 `REDLINE_BASE_URL` 設為遊戲網址（預設 `http://127.0.0.1:8100`），再依 [MCP 設定](docs/mcp_server.md#連到本機-typescript-版) 啟動。
+
 方式一（Docker Compose）已經內建 MCP，開在 `http://127.0.0.1:8765/mcp`，不用另外做什麼。
 
 方式二、三（只有遊戲本體）想讓 Agent 陪玩，另外開：
@@ -139,8 +166,11 @@ MCP 會開在 `http://127.0.0.1:8080/mcp`。
 
 ## 資料夾結構
 
+- `apps/local/`：本機 TypeScript 版的 Node.js 入口、HTTP 與 WebSocket。
+- `packages/`：共用遊戲規則與快照（`engine`）、訊息型別與驗證（`protocol`）、大廳與房間（`room`）、紅軍策略（`ai`）。
+- `tests/`：TypeScript 回放與端對端測試。見[本機驗收紀錄](docs/records/typescript-local/LOCAL_VALIDATION.md)。
 - `server/`
-  - 遊戲狀態、規則解析、卡牌效果與 WebSocket/API 伺服器邏輯。
+  - Python 版遊戲狀態、規則解析、卡牌效果與 WebSocket/API 伺服器邏輯。
 - `mcp_server/`
   - REDLINE MCP server（stdio 或 Streamable HTTP），讓 MCP 相容的 LLM client 透過既有 HTTP/WebSocket API 玩遊戲。見 [`docs/mcp_server.md`](docs/mcp_server.md)。
 - `red_army_controller/`

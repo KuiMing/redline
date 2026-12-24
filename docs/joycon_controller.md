@@ -27,6 +27,16 @@
 - **HUD（玩家可見名稱）**：設定面板「我的手把」、「選擇手把」選項、提示膠囊與客廳狀態列只顯示玩家名稱（`Core.controllerLabel`／`bindingBadge`，帶目前 roster）：`左 Joy-Con`／`右 Joy-Con`；同側有多支時依**目前 roster** 給本機顯示序號（依埠號、同埠再依完整 id 排序，與 roster 順序無關），例如 `右 Joy-Con 1`、`右 Joy-Con 2`。**不顯示** FTCW UDP 埠、`S2N1` 名稱（指紋）、endpoint 或 controller id；同側手把增減時序號可能改變。選項的 value、claim、記住的選擇與 bridge 協定仍用完整 id（身份與授權模型不變）。左手玩家另顯示實體鍵對照。客廳輪流大廳用同一規則（`hotseat_core.controllerDisplayNames`，node 測試比對兩者一致）。
 - **協定（bridge v2，同一個 `/ws`）**：頁面連上後送 `{"type":"hello","v":2}`；bridge 回 `roster`（`owned`、`controllers:[{id, side, name, endpoint, status, owner:'you'|'other'|null, sideSource}]`，變動時與每秒送一次），只送本分頁擁有那一支的 `{"type":"frame","v":2,controller,side,epoch,x,y,buttons:[b0,b1]}`。client 送 `claim {controller}`、`claim-default`、`release`，bridge 回 `claim-result {request, ok, controller, reason}`；格式不合 → `error bad-message`。瀏覽器端所有訊息都驗證 schema，id 與左右不符、非本分頁擁有的 frame 一律丟棄。**相容**：舊版頁面（不送 hello）0.3 秒後當舊版 client，只拿「唯一一支右 Joy-Con」並收原本的 `{x, y, buttons}`；新版頁面連到舊版 bridge 時，在收到 roster 前把無型別 frame 當唯一一支右 Joy-Con（`右 Joy-Con（舊版 bridge 相容）`）。Host／Origin 檢查不變，`/health` 也只接受 loopback Host。
 
+## 搭配本機 TypeScript 版（macOS）
+
+`pnpm dev` 只啟動遊戲。使用滑鼠或鍵盤時不需要 Bridge。要用 Joy-Con，請在同一台 Mac 上操作：
+
+1. 依 [README](../README.md#本機-typescript-版) 啟動遊戲。預設網址是 `http://127.0.0.1:8100/`，不開放區網連線。
+2. 開啟 Finally the Controller Works（FTCW）並連上 Joy-Con。安裝 uv 後，在另一個終端機從專案根目錄執行 `tools/joycon_bridge/run_mac.sh`。
+3. 在開始畫面或大廳按 🎮，啟用搖桿控制，確認 Bridge 位址是 `ws://127.0.0.1:8000/ws`。用 `PORT` 更改遊戲埠時，Bridge 位址不變。
+
+停止或重啟遊戲會清空房間。若切回使用 8000 的 Python 遊戲伺服器，先停止 Bridge，再以 `tools/joycon_bridge/run_mac.sh --port 8123` 重啟，並把頁面上的 Bridge 位址改為 `ws://127.0.0.1:8123/ws`。
+
 ## 用 Docker Compose 啟動 Bridge（macOS）
 
 FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；container 內只有 Bridge，透過 UDP 連到 `host.docker.internal` 的 FTCW。
@@ -283,6 +293,10 @@ ZR 不再回區域層或回指揮中心：要回區域層用 B（非卡牌項目
 - **防誤觸**：ZR 不受處理中鎖、重繪冷卻與執行冷卻限制（連按時每一下都前進一級），但另一個地圖請求等待確認時不送出（不重送、不覆蓋等待中的請求）；縮放確認成功後記錄的 250ms 執行冷卻只擋下緊接的執行型按鍵（例如立刻按的 A／Y）。
 
 ## 測試
+
+**本機 TypeScript 版**：依 [README](../README.md#本機-typescript-版) 安裝 Chromium 後執行 `pnpm test:e2e -t "mock Bridge"`。Playwright 以 mock Bridge 驗證兩支手把配對、同機換席與手牌遮罩，不連接實體手把，也不必啟動 Bridge 或 FTCW。
+
+**原有控制器與 Python 版測試**：
 
 ```bash
 node --test scripts/tests/js/controller_core.test.js scripts/tests/js/living_room_core.test.js scripts/tests/js/controller_dual.test.js scripts/tests/js/controller_map_adapter.test.js   # 或透過 pytest 包裝
