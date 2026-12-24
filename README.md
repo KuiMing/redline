@@ -58,7 +58,19 @@ pnpm test:e2e:worker   # 先依上節安裝 Chromium 與 Python MCP Client 依�
 pnpm check:worker      # Wrangler deploy --dry-run
 ```
 
-正式服務尚未啟用。一般房間不會自動清除。實際費用、保留期限與發布限制見[Worker 驗收與回復](docs/records/cloudflare/WORKER_VALIDATION.md)。
+### 部署到 Cloudflare
+
+先完成上面的依賴安裝，並安裝 [just](https://just.systems/) 和 Cloudflare CLI（已驗證 `cf 1.4.0`）。在專案根目錄執行：
+
+```bash
+just deploy-check   # 建置 Worker 與靜態資產，預演但不上傳
+cf auth login       # 已登入可略過
+just deploy         # 確認後公開部署
+```
+
+`just deploy` 會重新建置，使用目前 `cf` 帳戶建立或更新名為 `redline` 的 Worker，並啟用 `https://redline.<帳戶子網域>.workers.dev`。請先確認帳戶和同名服務。首次部署會建立 Durable Objects，可能產生費用。若要改名，請在首次部署前修改 [cloudflare.config.ts](apps/worker/cloudflare.config.ts) 的 `name`。本機 SQLite 房間不會上傳。
+
+一般房間不會自動清除。公開部署前請確認[費用、保留期限與發布限制](docs/records/cloudflare/WORKER_VALIDATION.md)。
 
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
