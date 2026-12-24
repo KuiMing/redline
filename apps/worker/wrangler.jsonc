@@ -16,11 +16,13 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "DIRECTORY", "class_name": "RoomDirectory" },
       { "name": "ROOMS", "class_name": "RoomDO" },
       { "name": "CREATES", "class_name": "CreateReceipt" }
     ]
   },
   "exports": {
+    "RoomDirectory": { "type": "durable-object", "storage": "sqlite" },
     "RoomDO": { "type": "durable-object", "storage": "sqlite" },
     "CreateReceipt": { "type": "durable-object", "storage": "sqlite" }
   },

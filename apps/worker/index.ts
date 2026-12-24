@@ -2,15 +2,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { Hono } from "hono";
 import { createTtlMs, validCreateId } from "../../packages/room/lobby.ts";
+import { directory, listingPattern, type RoomDirectory } from "./directory.ts";
 import { serveAssets } from "./assets.ts";
 import { RoomDO, denySocket, maxBytes, type Payload } from "./room.ts";
 
 export { RoomDO };
+export { RoomDirectory } from "./directory.ts";
 
 interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<RoomDO>;
   CREATES: DurableObjectNamespace<CreateReceipt>;
+  DIRECTORY: DurableObjectNamespace<RoomDirectory>;
   REQUESTS: RateLimit;
   CREATIONS: RateLimit;
   MESSAGES: RateLimit;
@@ -80,6 +83,7 @@ function roomId(env: Env, id: unknown) {
 const commands = new Set([
   "/create",
   "/join",
+  "/listing",
   "/resume",
   "/choose-faction",
   "/ready",
@@ -104,7 +108,8 @@ app.all("*", async (c) => {
   const lobby = get && /^\/lobby\/([\w-]{1,128})$/.exec(path);
   const ws = get && /^\/ws\/([\w-]{1,128})\/([\w-]{1,128})$/.exec(path);
   const command = request.method === "POST" && commands.has(path);
-  if (!command && !lobby && !ws) {
+  const list = get && (path === "/rooms" || path === "/rooms/ws");
+  if (!list && !command && !lobby && !ws) {
     if (request.headers.has("Upgrade") || (!get && request.method !== "HEAD")) return c.notFound();
     const result = await serveAssets(request, env.ASSETS);
     if (path === "/server-info") result.headers.set("X-Redline-Runtime", "worker");
@@ -116,6 +121,20 @@ app.all("*", async (c) => {
     (path === "/create" && !(await env.CREATIONS.limit({ key })).success)
   ) {
     return c.json({ error: "Too many requests" }, 429, { "Cache-Control": "no-store" });
+  }
+  if (list) {
+    const upgrade = request.headers.get("Upgrade")?.toLowerCase();
+    if (path === "/rooms/ws") {
+      if (upgrade !== "websocket" || origin !== url.origin || url.search) return c.body(null, 400);
+      return directory(env).fetch(request);
+    }
+    c.header("Cache-Control", "no-store");
+    const cursor = url.searchParams.get("cursor");
+    if (upgrade || (cursor !== null && (!/^\d{1,15}:/.test(cursor) ||
+        !listingPattern.test(cursor.slice(cursor.indexOf(":") + 1))))) {
+      return c.json({ error: "Invalid directory request" }, 400);
+    }
+    return c.json(await directory(env).list(cursor));
   }
   if (ws) {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" || url.search) return c.body(null, 400);
@@ -129,6 +148,15 @@ app.all("*", async (c) => {
   if (body === 400) return c.json({ error: "Expected a JSON object" }, 400);
   let id: DurableObjectId | null;
   let expires: number | undefined;
+  if (path === "/join" && "listing_id" in body) {
+    if (typeof body.listing_id !== "string" || !listingPattern.test(body.listing_id) ||
+        Object.keys(body).some(k => !["listing_id", "name", "device_id", "join_request_id"].includes(k))) {
+      return c.json({ error: "Invalid public join" }, 400);
+    }
+    const id = roomId(env, await directory(env).resolve(body.listing_id));
+    if (!id) return c.json({ error: "Listing unavailable" });
+    return c.json(await env.ROOMS.get(id).command("/join-public", body));
+  }
   if (path === "/create") {
     const retry = body.create_request_id;
     if (retry == null) {

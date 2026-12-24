@@ -18,6 +18,7 @@ const staticFiles = [
   "leaflet_game_map.html",
   "leaflet_full_map.html",
   "app.js",
+  "room_directory.js",
   "controller_core.js",
   "controller_living_room.js",
   "controller_map_adapter.js",

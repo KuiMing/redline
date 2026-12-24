@@ -50,6 +50,8 @@ pnpm dev:worker
 
 開啟 `http://127.0.0.1:8787/`。與 `pnpm dev` 不同，這個入口以 Wrangler 在本機執行 Worker。停止後用相同設定重開，SQLite 仍保留房間。請保護 `.wrangler/`：它包含席位憑證與未公開遊戲資料。不要提交或分享這個目錄。這兩個入口不能互相續局。
 
+**Worker 線上大廳**：首頁左側可開房或輸入房間代碼，右側即時顯示可加入的公開房間。電腦房可勾選「公開招募」，預設不列出。Worker 不顯示區網網址。Wrangler 預覽僅限本機；要跨網路遊玩，兩人都要開啟同一個已部署的網站。詳見[玩家指南](docs/PLAYER_GUIDE.md#13-建立或加入作戰室)。
+
 不需要 Cloudflare 帳戶或 Python 遊戲伺服器。以下命令不會部署或建立雲端資源：
 
 ```bash
@@ -70,7 +72,7 @@ just deploy         # 確認後公開部署
 
 `just deploy` 會重新建置，使用目前 `cf` 帳戶建立或更新名為 `redline` 的 Worker，並啟用 `https://redline.<帳戶子網域>.workers.dev`。請先確認帳戶和同名服務。首次部署會建立 Durable Objects，可能產生費用。若要改名，請在首次部署前修改 [cloudflare.config.ts](apps/worker/cloudflare.config.ts) 的 `name`。本機 SQLite 房間不會上傳。
 
-一般房間不會自動清除。公開部署前請確認[費用、保留期限與發布限制](docs/records/cloudflare/WORKER_VALIDATION.md)。
+升級時會新增 `DIRECTORY`（SQLite `RoomDirectory`）與列表 WebSocket 用量，不會公開或搬移舊房。招募逾時不會清除一般房間。公開部署前請確認[費用、保留期限與發布限制](docs/records/cloudflare/WORKER_VALIDATION.md)。
 
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
@@ -163,7 +165,7 @@ App 與 DMG 都附有 `THIRD-PARTY-NOTICES.txt`（由 `packaging/macos/generate_
 
 ## 開始遊戲
 
-1. 在「開始遊戲」選擇真人紅軍、AI 紅軍，或使用房間代碼加入現有遊戲。
+1. 在「開始遊戲」選擇真人紅軍、AI 紅軍，或使用房間代碼加入現有遊戲。Cloudflare 版也可以直接從右側公開列表加入。
 2. 建立遊戲時選擇遊戲模式：
    - 簡單模式：`53 張精簡牌組`，由 `18 張奧援卡與 35 張隨機一般卡` 組成。
    - 一般模式：`245 張完整牌組`。
@@ -200,7 +202,7 @@ MCP 會開在 `http://127.0.0.1:8080/mcp`。
 ## 資料夾結構
 
 - `apps/local/`：本機 TypeScript 版的 Node.js 入口、HTTP 與 WebSocket。
-- `apps/worker/`：Cloudflare 入口、靜態資產建置、單房 Durable Object 與 SQLite 儲存。
+- `apps/worker/`：Cloudflare 入口、靜態資產建置、每房一個 Durable Object、公開目錄與 SQLite 儲存。
 - `packages/`：共用遊戲規則與快照（`engine`）、訊息型別與驗證（`protocol`）、大廳與房間（`room`）、紅軍策略（`ai`）。
 - `tests/`：TypeScript 回放與端對端測試。見[本機驗收紀錄](docs/records/typescript-local/LOCAL_VALIDATION.md)。
 - `server/`

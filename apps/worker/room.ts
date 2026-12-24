@@ -3,6 +3,8 @@ import { catalog } from "../../packages/engine/catalog.ts";
 import { LobbyService } from "../../packages/room/lobby.ts";
 import { Session } from "../../packages/room/session.ts";
 import { presentation } from "./assets.ts";
+import { directory, type RoomDirectory, type DirectoryUpdate } from "./directory.ts";
+import { changeListing, liveListing, projection, publicJoin } from "./listing.ts";
 import { commit, load, nextAlarm, type RoomSave } from "./storage.ts";
 
 export const maxBytes = 64 * 1024;
@@ -43,15 +45,16 @@ function send(socket: WebSocket, value: string) {
 }
 
 /** No mutable in-memory authority: every event starts from the committed row.
- * blockConcurrencyWhile serializes input through sync() and publication, not
- * just through the first await. A failed candidate is never reused. */
-export class RoomDO extends DurableObject<{ MESSAGES: RateLimit }> {
+ * blockConcurrencyWhile serializes room commits and seat publication. Only
+ * the versioned directory projection can run outside the critical section. */
+export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: DurableObjectNamespace<RoomDirectory> }> {
   private get id() {
     return this.ctx.id.toString();
   }
 
   async command(path: string, body: Payload, expires?: number): Promise<Payload> {
-    return this.ctx.blockConcurrencyWhile(async () => {
+    let update: DirectoryUpdate | undefined;
+    const response: Payload = await this.ctx.blockConcurrencyWhile(async (): Promise<Payload> => {
       const { storage } = this.ctx;
       const save = load(storage, this.id);
       if ((!save && path !== "/create") || (save?.expiresAt != null && save.expiresAt <= Date.now())) {
@@ -71,12 +74,18 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit }> {
         await this.ensureAlarm(save);
       }
       if (path.startsWith("/lobby/")) return lobby.getLobby(this.id);
-      const result = lobby.handle(path, body);
-      if (result.error) return result;
+      const now = Date.now();
+      const previous = save && liveListing(save, now);
+      let result: Payload;
+      if (path === "/listing" && save) result = changeListing(save, lobby, body, now);
+      else if (path === "/join-public" && save) result = publicJoin(save, lobby, body, now);
+      else result = lobby.handle(path, body);
+      if (result.error || (path === "/listing" && body.action === "status")) return result;
       const state = lobby.save(this.id)!;
-      if (save && JSON.stringify(state) === JSON.stringify(save.lobby)) return result;
+      if (path !== "/listing" && save && JSON.stringify(state) === JSON.stringify(save.lobby)) return result;
       if (save?.session) Session.restore(save.session, presentation, () => {});
-      await commit(storage, {
+      const next: RoomSave = {
+        ...save,
         schemaVersion: 1,
         catalog: catalog.version,
         revision: (save?.revision ?? 0) + 1,
@@ -84,9 +93,30 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit }> {
         session: game,
         retryUntil: expires ?? save?.retryUntil ?? null,
         expiresAt: save?.expiresAt ?? null,
-      });
+      };
+      if (!liveListing(next, now)) delete next.listing;
+      await commit(storage, next);
+      const listing = next.listing ?? previous;
+      if (listing && path !== "/ready") update = projection(next, listing);
       return result;
     });
+
+    // The directory is a projection, never part of the seat transaction. Other
+    // commands may overtake this RPC; the directory checks the room revision.
+    if (update) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          directory(this.env).update(update),
+          new Promise((_, reject) => { timer = setTimeout(reject, 3000); }),
+        ]);
+      } catch {
+        if (path === "/listing") return { ...response, synced: false };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return response;
   }
 
   async fetch(request: Request) {
@@ -149,6 +179,11 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit }> {
     if (save.retryUntil != null && save.retryUntil <= now) {
       save.retryUntil = null;
       save.lobby.request = null;
+      changed = true;
+    }
+    if (save.joins?.some(r => r.until <= now)) {
+      save.joins = save.joins.filter(r => r.until > now);
+      if (!save.joins.length) delete save.joins;
       changed = true;
     }
     const outbox: Array<() => void> = [];

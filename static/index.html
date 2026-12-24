@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>REDLINE // STRATEGIC COMMAND</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="/static/style.css?v=room-return-home-20261225" />
+  <link rel="stylesheet" href="/static/style.css?v=public-rooms-1" />
   <!-- 客廳輪流（hot-seat）：在第一次繪製前就能遮住舞台，所以放在 <head>。 -->
   <script src="/static/hotseat_core.js?v=reaction-victory-controller-20261027"></script>
   <script src="/static/hotseat_ui.js?v=lobby-hotseat-cleanup-20261031"></script>
@@ -74,6 +74,18 @@
           <div id="sfJoinError" class="sf-error" role="alert"></div>
         </fieldset>
       </div>
+      <section id="onlineRooms" aria-labelledby="roomsTitle" hidden>
+        <header>
+          <h2 id="roomsTitle">公開房間</h2>
+          <span id="roomsConnection" role="status"></span>
+          <button id="roomsUpdate" type="button">↻ 更新</button>
+        </header>
+        <div id="roomsMessage" role="status"></div>
+        <div id="roomsScroll">
+          <div id="roomsRows"></div>
+          <button id="roomsMore" type="button" hidden>載入更多房間</button>
+        </div>
+      </section>
     </div>
 
     <div id="sfSetup" class="sf-panel" data-step="setup" hidden>
@@ -167,6 +179,15 @@
         <span>你的行動代號</span>
         <input id="playerName" class="lobby-text-input" placeholder="輸入玩家名稱 / 代號" value="host" autocomplete="off">
       </label>
+
+      <label id="sfPublicSetting" hidden>
+        <input id="sfPublicRoom" type="checkbox" autocomplete="off">
+        公開招募｜其他玩家可從首頁直接加入
+      </label>
+      <div id="listingControls" hidden>
+        <span id="listingStatus" role="status"></span>
+        <button id="listingToggle" class="lobby-mini-btn" type="button">公開招募</button>
+      </div>
 
       <!-- local-lan:start -->
       <div class="lobby-field" id="lanInfoField">
@@ -518,13 +539,14 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/player_messages_zh_tw.js?v=player-message-i18n-20260801"></script>
 <script src="/static/event_reveal_core.js?v=reaction-no-event-reveal-20261027"></script>
-<script src="/static/app.js?v=room-return-home-20261225"></script>
+<script src="/static/app.js?v=public-rooms-1"></script>
+<script src="/static/room_directory.js?v=public-rooms-1"></script>
 <script src="/static/controller_core.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/living_room_core.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/controller_ui.js?v=room-return-home-20261225"></script>
 <script src="/static/controller_living_room.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/start_flow_core.js?v=reaction-victory-controller-20261027"></script>
-<script src="/static/start_flow_ui.js?v=room-return-home-20261225"></script>
+<script src="/static/start_flow_ui.js?v=public-rooms-1"></script>
 <script src="/static/start_screen_fx.js?v=command-entry-webgl-20261031"></script>
 <script src="/static/game_music.js?v=joycon-first-command-help-20261101"></script>
 </body>

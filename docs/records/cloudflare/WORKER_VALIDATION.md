@@ -28,22 +28,39 @@ pnpm check:worker
 | 原有行為 | Python 4 組，共 185 個檢查點。TypeScript 連續及逐步還原回放都須逐席一致。不更新基準來消除差異。 |
 | Worker HTTP、WS 與資產 | `tests/worker/http.test.ts` 逐項比對 Node，包含版本查詢、中文圖檔、Range、地圖、相同建房重試、權限、重連與雙房隔離。Miniflare 另以 HTTPS URL 驗證同源判斷，未測公開 TLS。 |
 | 重建與中斷 | `tests/worker/recovery.test.ts` 驅逐物件但保留連線，讓 Alarm 實際結算一次反應。SQLite 寫入失敗不廣播；排定 Alarm 後、提交前中斷會回滾；提交後、廣播前中斷則從新版本恢復。含 AI 顯示端釋放、補排、拒寫與獨立清理測試。 |
-| 瀏覽器與 MCP | Node 與 Worker 各 9 項。兩種牌組、雙人 20 回合至勝負、三／四人換手、Leaflet 同席雙連線、私密反應取消、紅軍 AI、MCP 重新連線、模擬雙 Joy-Con。一般入口沒有測試捷徑。 |
-| Wrangler | `pnpm dev:worker` 使用同一隔離資料目錄重開，重送相同請求可找回原房與憑證。`pnpm check:worker` 只執行 `deploy --dry-run`。檢查 ASSETS、兩個 SQLite 類別及三個速率限制，沒有 production 路由。 |
+| 瀏覽器與 MCP | Node 與 Worker 都檢查區網介面的部署差異。兩種牌組、雙人 20 回合至勝負、三／四人換手、Leaflet 同席雙連線、私密反應取消、紅軍 AI、MCP 重新連線、模擬雙 Joy-Con。一般入口沒有測試捷徑。 |
+| Wrangler | `pnpm dev:worker` 使用同一隔離資料目錄重開，重送相同請求可找回原房與憑證。`pnpm check:worker` 只執行 `deploy --dry-run`。檢查 ASSETS、三個 SQLite 類別及三個速率限制，沒有 production 路由。 |
 
 E2E 的 `server.log` 會註明服務與 `/server-info`；Worker 另核對 `X-Redline-Runtime: worker`。`usage.jsonl` 記錄每個瀏覽器情境的請求數和耗時，`requests.log` 遮蔽房號與席位。截圖只留在本機測試輸出目錄；分享前先檢查房號、玩家資料、手牌及開發者工具內容。不要上傳原始快照、憑證或含 `Sec-WebSocket-Protocol` 的記錄。
 
 ## 入口、房號與持久化
 
-- `pnpm dev` 是 Node 記憶體房；`pnpm dev:worker` 是 Wrangler 本機 SQLite 房。兩者沿用 [HTTP／WS 契約](../typescript-local/contracts.md)。正式入口需 HTTPS／WSS，只有 loopback 可用 HTTP。瀏覽器須同源，MCP 可省略 Origin。WebSocket 的第一個 subprotocol 為憑證；房號與席位 ID 不是憑證。重連先讀最新的本席畫面；舊版動作沒有操作 ID，不可盲目重送。
-- `ROOMS` 每房一個 `RoomDO`，大廳與對局不分開搬移。未傳 `create_request_id` 時直接配置新房。傳入時，`CREATES` 以私密 ID 定位獨立的短期 `CreateReceipt`，只保存隨機房號和到期時間。相同輸入在 15 分鐘內回同席，衝突拒絕。到期後可建立不同房間，不覆寫舊房。沒有全站索引或跨房共用的席位清單。
+- `pnpm dev` 是 Node 記憶體房；`pnpm dev:worker` 是 Wrangler 本機 SQLite 房。兩者沿用 [HTTP／WS 契約](../typescript-local/contracts.md)。正式入口需 HTTPS／WSS，只有 loopback 可用 HTTP。瀏覽器須同源，MCP 可省略 Origin。遊戲 WebSocket 的第一個 subprotocol 為憑證；房號與席位 ID 不是憑證。重連先讀最新的本席畫面；舊版動作沒有操作 ID，不可盲目重送。
+- `ROOMS` 每房一個 `RoomDO`，大廳與對局不分開搬移。未傳 `create_request_id` 時直接配置新房。傳入時，`CREATES` 以私密 ID 定位獨立的短期 `CreateReceipt`，只保存隨機房號和到期時間。相同輸入在 15 分鐘內回同席，衝突拒絕。到期後可建立不同房間，不覆寫舊房。`CREATES` 不用於列出房間。公開目錄只保留招募摘要及內部路由，不共用席位。
 - SQLite 的 `room` 表只存一列完整私有狀態。儲存版本 `revision` 也涵蓋大廳及連線 hold 變更；玩家畫面的 `revision` 屬於 `Session`，兩者不必相等。先驗證候選狀態，再把版本、快照與最近期限的 Alarm 一起提交。等待 `sync()` 後才送出已按席遮罩的畫面。只有已認證的房號、席位與連線 ID 放進 attachment。
 - 遊戲期限用絕對毫秒值，不保存 timer 或函式。每位反應者 10 秒、AI 間隔 3 秒、公開視窗最長 10 秒。重連不順延。手動回覆、延遲投遞或舊 callback 都須比對目前事件與版本。沒有常駐倒數計時器。
 - **保留政策待核准。** 建房收據到期不等於房間到期。一般房間不設定 `expiresAt`，未開局、進行中與已結束房間均不自動清除。只在隔離測試中為合成資料指定到期時間，驗證清理不影響另一房、已清理房間不因查詢而復活。正式開放前須核定三種期限、活動定義、通知方式及現有房間安排。未清理的 SQLite 資料會持續累計儲存費。
 - 請求和入站訊息上限各 64 KiB。Worker 對動態入口每來源 IP 限 240 次／10 秒，建房另限 20 次／60 秒，回 429；訊息按房號和席位限 100 則／10 秒，超額關閉連線。這是區域性速率限制，不是全域費用上限。實際 namespace ID 及共用網路下的限制須在 staging 核對。
 - `apps/worker/build.ts` 只複製清單內的靜態檔與 Leaflet。CSV 在建置時轉成顯示資料；原始目錄、測試入口、`presentation.json` 及 Python 伺服器不在公開目錄。預覽樣本為 196 個檔案，最大 3,483,971 bytes，低於每檔 25 MiB。底圖與字型仍可能使用第三方網路。
 
+## Worker 專用公開目錄
+
+Worker 建置會移除首頁的區網區塊，不依網址猜測環境。`/server-info` 仍供工具核對。Node 和 Python 不提供以下擴充。原有代碼加入、`/resume`、房內同步和遊戲 WebSocket 契約不變。
+
+| 路徑 | 契約 |
+| --- | --- |
+| `POST /listing` | 傳入 `game_id`、房主的 `player_id`、`resume_token` 及 `action`。只有未開局電腦房可用。`publish` 發布，`status` 查詢而不續期；`renew`、`unpublish` 必須附目前的 `listing_id`。有效時回傳公開 ID 與 `until`（Unix 毫秒）。若回覆 `synced: false`，房內已提交但列表尚未同步。 |
+| `GET /rooms` | 回傳 `version`、`rooms`、`next_cursor`。每頁最多 20 筆，從最近發布排序，使用 `?cursor=` 加上編碼後的游標。只含 `listing_id`、`label`、`ai_red_army`、`market_mode`、`human_count`、`human_capacity`、`requires_red_army`。 |
+| `GET /rooms/ws` | 同源 WebSocket，需 Origin，不帶查詢參數、席位或憑證。訂閱及可見異動時只傳 `{"version":1}` 形式的通知。頁面合併通知後重讀快照；背景或離開首頁即停，返回或重連時補讀。 |
+| `POST /join` | 公開路徑只傳 `listing_id`、`name`、`device_id`、每次加入新產生的私密隨機 `join_request_id`（16–200 字元）。與 `game_id` 路徑互斥。成功另回 `game_id`；2 分鐘內原請求可重取原席，滿房及已開始也不可新增席位。不要記錄請求本文。 |
+
+`DIRECTORY` 在每個環境使用一個名為 `public` 的 SQLite `RoomDirectory`。房主每 30 秒報到，最後一次成功後 90 秒不再列出。房間提交後才按版本更新目錄；過期更新不能覆蓋新資料。目錄 Alarm 清理過期摘要和短期重試路由，與房內 Alarm 分開。舊房無 `listing` 即未列出。停止公開不是撤銷房號，伺服器仍在房內決定加入資格。
+
+`tests/worker/directory.test.ts` 覆蓋目錄失效、隱私、版本、過期、多人搶位、休眠與重試。`tests/e2e/directory.test.ts` 驗證首頁即時異動、掉回應後同席重試、打牌與重整；另重現未就緒訪客離線仍佔席。沒有移除玩家的管理權限。若發生跨房、資料外洩或費用異常，使用保留三個綁定與儲存格式、停止公開發布與列表加入的相容版本；保留代碼加入及續局。不要刪除 namespace 或自動公開歷史房間。以兩席確認手牌遮罩、續局、代碼加入及無區網畫面後再恢復。
+
 ## 本機用量樣本與預算
+
+下方為加入公開目錄前的歷史樣本，**未包含目錄成本**。新版本 `usage.jsonl` 另記 `directoryConnections` 和 `directoryNotifications`。100 個可見首頁約需 100 個訂閱；一次異動可能觸發 100 次快照讀取。每間持續招募的房間每小時約 120 次續期，單純續期不廣播。H1 要另量測廣播、補讀、Alarm、SQLite 和 DO 活躍時間。
 
 以下是一次本機測試，不是玩家流量分布。HTTP 欄不含 `/static/` 和 WebSocket 升級，包含頁面、地圖與 Leaflet。`run_worker_first` 已開啟，算 Worker 成本時仍須納入經過 Worker 的資產請求。靜態檔不會喚醒 RoomDO。重連、大廳等子項重疊，不能將所有列相加。
 
@@ -70,7 +87,7 @@ E2E 的 `server.log` 會註明服務與 `/server-info`；Worker 另核對 `X-Red
 
 | 資料 | 讀寫條件 |
 | --- | --- |
-| SQLite 房間 v1、Session v1 | 同一房號、目錄、遊戲狀態與有效期限版本。只有同時認得兩個 DO binding、namespace 與儲存格式的 Worker 才能接手。 |
+| SQLite 房間 v1、Session v1 | 同一房號、目錄、遊戲狀態與有效期限版本。只有同時認得三個 DO binding、namespace 與儲存格式的 Worker 才能接手。 |
 | 引擎快照 v2 | 校驗規則版本及目錄內容和索引順序的摘要，用固定型別標記還原共享物件與 RNG。 |
 | 可信的 Phase A 引擎 v1 | 僅原目錄與已知規則可讀；下次寫出 v2。這不是把 Python 或記憶體房間匯入 DO 的工具。 |
 | 未知 schema 或不相容規則 | 不改寫原列。HTTP 回 503，停止受影響寫入，改用相容修復。 |

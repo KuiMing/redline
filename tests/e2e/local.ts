@@ -150,6 +150,11 @@ export async function openPage(browser: Browser, url: string, bridge?: (socket: 
   });
   const page = await context.newPage();
   page.on("websocket", (socket) => {
+    if (socket.url() === `${url.replace("http:", "ws:")}/rooms/ws`) {
+      traffic.directoryConnections++;
+      socket.on("framereceived", () => traffic.directoryNotifications++);
+      return;
+    }
     if (!socket.url().startsWith(`${url.replace("http:", "ws:")}/ws/`)) return;
     requests.push("WS /ws/:room/:seat");
     traffic.wsConnections++;
@@ -166,6 +171,8 @@ function newTraffic() {
   return {
     httpResponses: {} as Record<string, number>,
     staticResponses: 0,
+    directoryConnections: 0,
+    directoryNotifications: 0,
     wsConnections: 0,
     inboundMessages: 0,
     outboundMessages: 0,

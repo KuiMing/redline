@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import factions from "../../data/factions/all_faction.integrated.v2.json" with { type: "json" };
 import map from "../../data/map.json" with { type: "json" };
-import { LobbyService, type LobbySave, type StartGame } from "./lobby.ts";
+import { LobbyService, publicSummary, type LobbySave, type StartGame } from "./lobby.ts";
 import { buildPresentation } from "./presentation.ts";
 
 const presentation = buildPresentation({
@@ -39,6 +39,23 @@ function setup(settings = {}, fixedGameId?: string) {
   }
   return { lobby, post, host, game_id, join, choose, ready, onStart, state: () => lobby.getLobby(game_id) };
 }
+
+it("counts seats rather than devices and advertises the last mandatory red seat", () => {
+  const { lobby, game_id, host, post, join, choose } = setup({ device_id: "same" });
+  const summary = () => publicSummary(lobby.save(game_id)!.room);
+  expect(summary()).toMatchObject({ human_count: 1, human_capacity: 4, requires_red_army: false });
+  join("p2", "same");
+  post("/ai-red-army", { ...host, enabled: true });
+  expect(summary()).toMatchObject({ human_count: 2, human_capacity: 3, requires_red_army: false });
+  join("p3");
+  expect(summary()).toBeNull();
+  post("/ai-red-army", { ...host, enabled: false });
+  expect(summary()).toMatchObject({ human_count: 3, requires_red_army: true });
+  choose(host, "red_army");
+  expect(summary()?.requires_red_army).toBe(false);
+  join("p4");
+  expect(summary()).toBeNull();
+});
 
 describe("room creation and retry", () => {
   it("returns a private credential and only public fields in the default lobby", () => {

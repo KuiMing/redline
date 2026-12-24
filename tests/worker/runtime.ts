@@ -72,6 +72,12 @@ export async function startWorker(options: { reaction?: boolean; interrupted?: b
       const rooms = await runtime.getDurableObjectNamespace("ROOMS", name);
       return rooms.newUniqueId().toString();
     },
+    directoryStorage() {
+      return runtime.unsafeGetDurableObjectStorage(name, "RoomDirectory", { name: "public" });
+    },
+    hibernateDirectory() {
+      return runtime.unsafeEvictDurableObject(name, "RoomDirectory", { name: "public", webSockets: "hibernate" });
+    },
     storage(id: string) {
       return runtime.unsafeGetDurableObjectStorage(name, "RoomDO", { id });
     },

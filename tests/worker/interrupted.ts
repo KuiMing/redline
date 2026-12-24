@@ -2,7 +2,7 @@
 // shipping a fault switch, route or fixture in the application bundle.
 import "../e2e/reaction-deal.ts";
 import { RoomDO as Room } from "../../apps/worker/index.ts";
-export { default, CreateReceipt } from "../../apps/worker/index.ts";
+export { default, CreateReceipt, RoomDirectory } from "../../apps/worker/index.ts";
 
 export class RoomDO extends Room {
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {

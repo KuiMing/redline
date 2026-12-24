@@ -15,7 +15,10 @@ declare global {
     lastGameState: View;
     RedlineSession: { current(): { playerId: string; gameId: string; resumeToken: string } };
     RedlineStartFlow: { getState(): { paired: string[]; listeners: { owned: string | null }[] } };
-    RedlineController: { getState(): { controller: { owned: string | null } } };
+    RedlineController: {
+      getState(): { controller: { owned: string | null } };
+      focusElement(el: Element): boolean;
+    };
     RedlineHotSeat: {
       getState(): {
         seats: { player_id: string; controller: string }[];

@@ -116,9 +116,28 @@ function readiness(room: Room): Record<string, boolean> {
   return Object.fromEntries(room.seats.map((seat) => [seat.id, seat.ready]));
 }
 
+function humanCapacity(room: Room) {
+  return room.settings.ai_red_army ? 3 : 4;
+}
+
+function needsRed(room: Room) {
+  return !room.settings.ai_red_army && !room.seats.some((seat) => seat.factionId === "red_army");
+}
+
 function requiredRedSeat(room: Room): Seat | undefined {
-  if (room.settings.ai_red_army || room.seats.some((seat) => seat.factionId === "red_army")) return;
-  return room.seats[3];
+  return needsRed(room) ? room.seats[humanCapacity(room) - 1] : undefined;
+}
+
+export function publicSummary(room: Room) {
+  const capacity = humanCapacity(room);
+  if (room.started || room.settings.control_mode !== "computer" || room.seats.length >= capacity) return null;
+  return {
+    ai_red_army: room.settings.ai_red_army,
+    market_mode: room.settings.market_mode,
+    human_count: room.seats.length,
+    human_capacity: capacity,
+    requires_red_army: room.seats.length === capacity - 1 && needsRed(room),
+  };
 }
 
 function joinOrResume(room: Room, path: "/join" | "/resume", payload: Payload): Payload {
@@ -151,7 +170,7 @@ function joinOrResume(room: Room, path: "/join" | "/resume", payload: Payload): 
   }
   if (path === "/resume") return { error: "Player not found in lobby" };
   if (room.started) return { error: "Game already started" };
-  if (room.seats.length >= (room.settings.ai_red_army ? 3 : 4)) return { error: "Room full" };
+  if (room.seats.length >= humanCapacity(room)) return { error: "Room full" };
   const guest = newSeat(name, deviceId);
   room.seats.push(guest);
   return { player_id: guest.id, resume_token: guest.token, resumed: false };

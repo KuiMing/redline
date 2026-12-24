@@ -3,7 +3,12 @@ import { compatibleSnapshot } from "../../packages/engine/snapshot.ts";
 import type { LobbySave } from "../../packages/room/lobby.ts";
 import type { SessionSave } from "../../packages/room/session.ts";
 
+export type Listing = { id: string; published: number; until: number };
+export type JoinReceipt = { listing: string; key: string; seat: string; name: string; until: number };
+
 export type RoomSave = {
+  listing?: Listing;
+  joins?: JoinReceipt[];
   schemaVersion: 1;
   catalog: string;
   revision: number;
@@ -31,7 +36,8 @@ export function load(storage: DurableObjectStorage, id: string): RoomSave | null
     save.revision < 1 ||
     (session && (session.version !== 1 || !compatibleSnapshot(session.game))) ||
     (session?.deadline && session.deadline.revision !== session.revision) ||
-    [save.retryUntil, save.expiresAt, session?.deadline?.at].some(
+    [save.retryUntil, save.expiresAt, session?.deadline?.at, save.listing?.published,
+      save.listing?.until, ...(save.joins ?? []).map(j => j.until)].some(
       (at) => at != null && (!Number.isSafeInteger(at) || at <= 0),
     )
   ) {
@@ -41,7 +47,7 @@ export function load(storage: DurableObjectStorage, id: string): RoomSave | null
 }
 
 export function nextAlarm(save: RoomSave) {
-  const times = [save.session?.deadline?.at, save.retryUntil, save.expiresAt].filter(
+  const times = [save.session?.deadline?.at, save.retryUntil, save.expiresAt, ...(save.joins ?? []).map(j => j.until)].filter(
     (at): at is number => at != null,
   );
   return times.length ? Math.min(...times) : null;
