@@ -47,6 +47,7 @@ it("serves the Node UI, Leaflet, versioned and Unicode assets, presentations and
   }
   for (const [path, type] of [
     ["/", "text/html"],
+    ["/static/index.html", "text/html"],
     ["/map-test", "text/html"],
     ["/static/leaflet_game_map.html", "text/html"],
     ["/leaflet/leaflet.js", "javascript"],
@@ -59,7 +60,16 @@ it("serves the Node UI, Leaflet, versioned and Unicode assets, presentations and
     expect(actual.headers.get("content-type"), path).toContain(type);
     if (path === "/") expect(actual.headers.get("cache-control")).toContain("no-store");
     const expected = await fetch(node + path);
-    expect(Buffer.from(await actual.arrayBuffer()).equals(await expected.bytes()), path).toBe(true);
+    if (path === "/" || path === "/static/index.html") {
+      const local = await expected.text();
+      expect(local).toContain('id="lanInfoField"');
+      const html = await actual.text();
+      expect(html).not.toMatch(/lanInfoField|lanUrl|copyLanUrl|區網|Wi-Fi/);
+      expect(html).toEqual(local.replace("<html>", '<html data-runtime="worker">')
+        .replace(/<!-- local-lan:start -->[\s\S]*?<!-- local-lan:end -->/, ""));
+    } else {
+      expect(Buffer.from(await actual.arrayBuffer()).equals(await expected.bytes()), path).toBe(true);
+    }
     if (path === "/static/app.js?v=1") {
       const tag = actual.headers.get("etag");
       expect(tag).toBeTruthy();

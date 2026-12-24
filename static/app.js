@@ -576,7 +576,7 @@ async function initLobbyControls() {
     window.addEventListener('resize', resizeStage);
     stageResizeBound = true;
   }
-  loadLanInfo();
+  if (document.documentElement.dataset.runtime !== 'worker') loadLanInfo();
   const nameInput = document.getElementById('playerName');
   if (nameInput && nameInput.dataset.bound !== '1') {
     nameInput.dataset.bound = '1';

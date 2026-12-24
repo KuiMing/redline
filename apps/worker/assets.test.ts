@@ -27,6 +27,10 @@ it("builds the page dependencies and game art without publishing inputs or desig
   for (const path of files) expect(path).not.toMatch(/(^|\/)\.|\.(json|csv|map|md|ts|py)$/i);
   for (const page of ["index.html", "leaflet_game_map.html", "leaflet_full_map.html"]) {
     const html = await readFile(join(publicRoot, "static", page), "utf8");
+    if (page === "index.html") {
+      expect(html).toContain('<html data-runtime="worker">');
+      expect(html).not.toMatch(/lanInfoField|lanUrl|copyLanUrl|區網|Wi-Fi/);
+    }
     expect(html).toContain("/leaflet/leaflet.js");
     expect(html).not.toContain("unpkg.com/leaflet");
     for (const [, resource] of html.matchAll(/(?:src|href)="\/((?:static|leaflet)\/[^"?]+)/g)) {

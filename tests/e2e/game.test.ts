@@ -59,6 +59,20 @@ describe("unmodified browser client", () => {
     await browser?.close();
   });
 
+  test("only a local computer host sees LAN controls", async () => {
+    const page = await openPage(browser, server.url);
+    await page.locator("#sfCreateHuman").click();
+    await page.locator("#sfContinueBtn").click();
+    await page.locator("#createRoomBtn").waitFor();
+    if (runtime === "worker") {
+      expect(await page.locator("#lanInfoField, #lanUrl, #copyLanUrlBtn").count()).toBe(0);
+      expect(await page.evaluate(() => performance.getEntriesByType("resource")
+        .some(r => new URL(r.name).pathname === "/server-info"))).toBe(false);
+    } else {
+      expect(await page.locator("#lanInfoField").isVisible()).toBe(true);
+    }
+  });
+
   test("two players play, reload, hand off and finish all 20 rounds", async () => {
     const game = await startGame(browser, server.url, 2, "sample_53");
     const [red, guest] = game.pages;

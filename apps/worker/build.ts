@@ -61,6 +61,18 @@ const leafletFiles = [
   "images/marker-shadow.png",
 ];
 
+function workerHome(html: string) {
+  const begin = "<!-- local-lan:start -->";
+  const end = "<!-- local-lan:end -->";
+  for (const marker of ["<html>", begin, end]) {
+    if (html.split(marker).length !== 2) throw new Error(`Expected exactly one ${marker}`);
+  }
+  const start = html.indexOf(begin);
+  const stop = html.indexOf(end);
+  if (stop <= start) throw new Error("Invalid LAN block");
+  return (html.slice(0, start) + html.slice(stop + end.length)).replace("<html>", '<html data-runtime="worker">');
+}
+
 async function publish(root: string, prefix: string, files: string[]) {
   for (const name of files) {
     const source = join(root, name);
@@ -70,7 +82,8 @@ async function publish(root: string, prefix: string, files: string[]) {
     const target = join(publicRoot, prefix, name);
     await mkdir(dirname(target), { recursive: true });
     if (name.endsWith(".html")) {
-      const html = await readFile(source, "utf8");
+      const raw = await readFile(source, "utf8");
+      const html = name === "index.html" ? workerHome(raw) : raw;
       await writeFile(target, html.replaceAll("https://unpkg.com/leaflet@1.9.4/dist/", "/leaflet/"));
     } else {
       await copyFile(source, target);
