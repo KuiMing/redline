@@ -74,6 +74,12 @@ just deploy         # 確認後公開部署
 
 升級時會新增 `DIRECTORY`（SQLite `RoomDirectory`）與列表 WebSocket 用量，不會公開或搬移舊房。招募逾時不會清除一般房間。公開部署前請確認[費用、保留期限與發布限制](docs/records/cloudflare/WORKER_VALIDATION.md)。
 
+### 撤下 Cloudflare Worker
+
+在專案根目錄執行 `just undeploy`。先確認目前的 `cf` 帳戶是部署時使用的帳戶，再核對 `cf` 提示的 Worker 名稱。名稱取自 [cloudflare.config.ts](apps/worker/cloudflare.config.ts)（預設為 `redline`）。
+
+**這會刪除整個 Worker，不是回到上一版。** 確認後，公開網址會停止服務，所有版本、部署和 Durable Objects 中的雲端房間資料都會永久刪除。本機 SQLite 房間不受影響。
+
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
 ```bash
