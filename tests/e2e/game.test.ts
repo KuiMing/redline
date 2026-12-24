@@ -73,6 +73,40 @@ describe("unmodified browser client", () => {
     }
   });
 
+  test("host and guest stay home on reload and can return to their original seats", async () => {
+    const [host, guest] = await Promise.all([openPage(browser, server.url), openPage(browser, server.url)]);
+    await host.locator("#sfCreateHuman").click();
+    await host.locator("#sfContinueBtn").click();
+    await host.locator("#createRoomBtn").click();
+    await host.locator("#closeFactionPickerBtn").click();
+    const code = await host.locator("#roomId").inputValue();
+    await guest.locator("#sfRoomCode").fill(code);
+    await guest.locator("#sfJoinBtn").click();
+    await guest.locator("#playerName").fill("n2");
+    await guest.locator("#joinRoomBtn").click();
+    await guest.locator("#closeFactionPickerBtn").click();
+
+    for (const page of [host, guest]) {
+      const id = await seat(page);
+      const back = page.getByRole("button", { name: "← 返回主畫面" });
+      if (page === host) await back.click();
+      else await back.press("Enter");
+      await page.locator("#sfCreateHuman").waitFor();
+      expect(await seat(page)).toBeFalsy();
+      if (runtime === "worker") await page.locator("#onlineRooms").waitFor();
+
+      await page.reload();
+      await page.locator("#sfCreateHuman").waitFor();
+      expect(await seat(page)).toBeFalsy();
+      expect(await page.locator("#sfRoomCode").inputValue()).toBe(code);
+      await page.getByRole("button", { name: "返回房間" }).click();
+      await page.locator("#closeFactionPickerBtn").click();
+      expect(await seat(page)).toBe(id);
+      expect(await page.locator("#roomId").inputValue()).toBe(code);
+      await back.click({ trial: true });
+    }
+  }, 30_000);
+
   test("two players play, reload, hand off and finish all 20 rounds", async () => {
     const game = await startGame(browser, server.url, 2, "sample_53");
     const [red, guest] = game.pages;
