@@ -50,9 +50,9 @@
 
 `/ws/{game_id}/{player_id}` 使用第一個 `Sec-WebSocket-Protocol` 值傳 `resume_token`，不是 URL 參數。瀏覽器用 `new WebSocket(url, resumeToken)`，MCP 用 `subprotocols=[session.resume_token]`。未開局、未知席位、AI 席或驗證失敗時只回 `{"error":"Resume authentication failed"}` 並以 1008 關閉，不傳畫面。主頁、地圖與 MCP 可同席並存；關閉一條不可移除其他連線。
 
-首包與成功廣播皆為各席的 JSON 畫面，不是共用快照。欄位包括 `turn`、`game_phase`、`turn_phase`、`current_player`（名稱）、`players`、`map`、`pending_choice`、`action_log`、`winner`。他人手牌顯示 `未知手牌`，非當事人看不到待決選項與 ID。`state(null)`／回放的 `__public__` 可見全部手牌，禁止廣播。
+首包與成功廣播皆為各席的 JSON 畫面，不是共用快照。欄位包括 `turn`、`game_phase`、`turn_phase`、`current_player`（名稱）、`players`、`map`、`pending_choice`、`action_log`、`winner`。他人手牌顯示 `未知手牌`，非當事人看不到待決選項與 ID。`era_notification.runtime_effects` 的抽牌結果也依席位遮蔽：本人可見牌名，其他席每張只見 `未知手牌`。重連時適用相同規則。結算畫面保留 `winner`（名稱或 `red_army`），並用 `winner_player_id` 識別實際勝者；不可用同名玩家的排序猜測。`state(null)`／回放的 `__public__` 可見全部手牌，禁止廣播。
 
-`Session.publish` 遞增 `revision`。沒有待決選擇時才可附 `last_action_result`；其他席只收允許公開的欄位或省略該欄。非法操作只向發送者回原席畫面並附 `error`（如 `Invalid action`、`Not your turn`），不遞增 `revision`。MCP 以是否含 `turn` 區分畫面與拒絕；斷線後先取新畫面，不盲目重送。
+`Session.broadcast` 遞增 `revision`。沒有待決選擇時才可附 `last_action_result`；其他席只收允許公開的欄位或省略該欄。非法操作只向發送者回原席畫面並附 `error`（如 `Invalid action`、`Not your turn`），不遞增 `revision`。MCP 以是否含 `turn` 區分畫面與拒絕；斷線後先取新畫面，不盲目重送。
 
 每則訊息為一個含 `action` 的 JSON 文字物件；操作者由連線決定，不接受另傳 `player_id`。二進位、非物件或無法解析、超過 64 KiB 分別以 1003、1007、1009 關閉。
 
@@ -66,8 +66,8 @@
 | `resolve_choice`、`cancel_choice` | 皆須最新 `choice_id`。解決用 `index`（單值或陣列）或 `target_player_ids`；借牌可同傳單一索引與目標。地圖若在選待決目標，送 `{"action":"resolve_choice","choice_id":"C","index":0}`，不是額外建立或瓦解。舊 ID 回 `Stale pending choice`。 |
 | `ai_public_hold`、`ack_ai_red_army` | 前者傳布林 `enabled`，後者不帶參數。由房間處理公開等待與確認。最後一條要求等待的連線斷開即解除等待。 |
 
-地圖卡牌按出牌順序結算。前一個選擇完成後，伺服器會依最新地圖重新計算下一張牌的合法目標。AI 回答 `multi_card_choice` 時取 `min_count` 張；若未指定或為 `null`，則取 `count` 張。明確指定 `min_count: 0` 時可不選牌。
+地圖卡牌按出牌順序結算。前一個選擇完成後，伺服器會依最新地圖重新計算下一張牌的合法目標。連續建設期間若移動組織，請以最新畫面的城鎮清單及 `choice_id` 為準，不可沿用舊索引。過期 ID 回覆 `Stale pending choice`。AI 回答 `multi_card_choice` 時取 `min_count` 張；若未指定或為 `null`，則取 `count` 張。明確指定 `min_count: 0` 時可不選牌。
 
-`Session` 以 `choice_id` 對應反應期限：10 秒未答視為不取消（索引 0）。AI 依 `packages/ai/index.ts` 選動作，間隔 3 秒，公開確認最多等 10 秒。`packages/ai/index.test.ts` 檢查候選與目標，不是計時測試。
+`Session` 以 `choice_id` 對應反應期限：10 秒未答視為不取消（索引 0）。AI 依 `packages/ai/index.ts` 選動作，每次成功廣播後至少等 3 秒才進行下一次 AI 決策，公開確認最多等 10 秒。策略只能使用紅軍可見資訊。AI 紅軍的手牌投影會列出可用的目標席位 ID，依公開盤面和手牌張數判定射程及代價，不使用其他玩家的牌名。只可被動反應或沒有目標時改用資源模式。國安部只列出付得起代價的目標。反取消消耗最後一張牌而無合法目標時，照常結算反應與行動次數，不瓦解棋子。若舊版空手待選仍有合法目標，AI 用原索引回答；否則用原 ID 正式取消。沒有 ID 不派送。連續推進未改變回合或階段且無待選時，停止重試；策略拋錯則保留反應期限，等待狀態改變。`packages/ai/index.test.ts` 檢查候選與目標，不是計時測試。
 
-格式檢查不代表動作合法。`dispatch.test.ts` 區分待決當事人跨回合回答與取消；`tests/e2e/game.test.ts` 的地圖案例檢查第二條連線和換手，不操作外部圖磚。更多範圍與缺口見 [Python 測試對照](python-tests.md)。
+格式檢查不代表動作合法。`dispatch.test.ts` 區分待決當事人跨回合回答與取消；`tests/e2e/game.test.ts` 的地圖案例檢查第二條連線和換手，不操作外部圖磚。原始索引見 [Python 測試對照](python-tests.md)，逐項證據見[遊戲移植報告](../typescript-port/report.md)。

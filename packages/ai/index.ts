@@ -15,7 +15,7 @@ type Player = PublicThreat & {
   faction?: string;
   base?: string;
   hand?: string[];
-  hand_action_legality?: ({ playable?: boolean } | null)[];
+  hand_action_legality?: ({ playable?: boolean; target_ids?: string[] } | null)[];
 };
 
 type Moves = Record<string, Record<string, { town: string; cost: number }[]>>;
@@ -135,8 +135,14 @@ export function candidates(
   const pending = state.pending_choice;
   if (pending && Object.keys(pending).length) {
     if (pending.player_id !== playerId || !pending.choice_id) return [];
+    const liveTargets =
+      pending.choice_key === "red_army_state_security_target" ? state.red_army_state_security_targets : undefined;
+    const index = opponents.choiceIndex(pending, liveTargets);
+    if (index === null) {
+      return pending.cancellable ? [{ action: "cancel_choice", choice_id: pending.choice_id }] : [];
+    }
     // The browser sends both single and multi-select answers under `index`.
-    return [{ action: "resolve_choice", choice_id: pending.choice_id, index: opponents.choiceIndex(pending) }];
+    return [{ action: "resolve_choice", choice_id: pending.choice_id, index }];
   }
 
   const me = players.find((player) => player.id === playerId);
@@ -165,7 +171,8 @@ export function candidates(
     const playable = name !== "未知手牌" && me.hand_action_legality?.[index]?.playable !== false;
     const text = playable ? cardCatalog[name]?.effect_text?.trim() : "";
     const effect = text && !text.startsWith("無效果") ? text : "";
-    const target = targetedCards.has(name) ? opponents.leader : undefined;
+    const eligible = me.hand_action_legality?.[index]?.target_ids;
+    const target = eligible?.length ? opponents.bestTarget(eligible) : targetedCards.has(name) ? opponents.leader : undefined;
     actions.push({
       action: "play_card",
       index,

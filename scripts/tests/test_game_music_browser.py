@@ -65,7 +65,7 @@ def test_asset_is_local_audio_and_not_remote(app_url):
     assert r.status_code == 200 and r.headers["content-type"].startswith("audio/mp4"), r.headers
     assert len(r.content) > 1_000_000 and r.content[4:8] == b"ftyp"
     html = requests.get(app_url + "/", timeout=10).text
-    assert "/static/game_music.js?v=game-menu-music-20261031" in html
+    assert "/static/game_music.js?v=joycon-first-command-help-20261101" in html
     src = requests.get(app_url + "/static/game_music.js", timeout=10).text
     assert "http://" not in src.split("TRACK_SRC")[1].split("\n")[0] and "cdn" not in src.lower()
 

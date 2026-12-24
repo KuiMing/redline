@@ -1623,6 +1623,11 @@ function fitVisible() {
     resultCount: visibleTowns.length,
     strategy: 'fit-all-results',
   };
+  // 離線時沒有底圖圖層限制縮放，單點的 fitBounds 會得到 Infinity。
+  if (pts.length === 1) {
+    map.setView(pts[0], 9, { animate: false });
+    return;
+  }
   map.fitBounds(pts, { padding:[30,30] });
 }
 

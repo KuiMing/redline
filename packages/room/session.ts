@@ -119,7 +119,65 @@ export class Session {
 
   static restore(save: SessionSave, presentation: Presentation, reschedule: Reschedule) {
     if (save.version !== 1) throw new Error("Unsupported session save");
-    return new Session(restore(save.game), presentation, reschedule, save);
+    const game = restore(save.game);
+    const choice = game.pending_choice;
+    // An old shared move could consume the last piece without settling the active build.
+    // This is a real continuation: persist the new revision and schedule any follow-up.
+    if (!save.deadline && choice?.choice_key === "card_build_organization" &&
+        choice.player_id === game.current_player().id && !game._has_org_supply(game.current_player())) {
+      game._finish_exhausted_build(game.current_player(), choice);
+      const room = new Session(game, presentation, reschedule, save);
+      room.publish();
+      return room;
+    }
+    const context = choice?.context;
+    if (choice?.step === "target" && choice.choice_id &&
+        context?.effect_type === "interactive_dissolve_self_and_enemy" &&
+        choice.targets.some((t: Data) => t.player_id === context.sacrifice_owner_player_id &&
+          t.town === context.sacrifice_town)) {
+      const actor = game.players.find(p => p.id === choice.player_id);
+      if (actor) {
+        // A read-only Worker wake can reload the same row before any commit.
+        // Its corrected indices need a stable ID, distinct from the pre-fix menu.
+        choice.targets = game._confirmed_sacrifice(actor, context)?.targets ?? [];
+        choice.choice_id += "-filtered";
+      }
+    }
+    // The old timeout could roll back a counter that spent the last discard.
+    // Reuse its original expiry; do not open another ten-second response window.
+    const stack = choice?.resolution_stack;
+    if (!save.deadline && save.reaction && save.reaction.at <= Date.now() &&
+        choice?.type === "reaction_choice" && choice.choice_id === save.reaction.key &&
+        stack?.length === 3 && stack[0].choice?.action_context?.red_army_action_name === "國安部" &&
+        !stack[0].choice.acting_player.hand.length) {
+      save = { ...save, deadline: { kind: "reaction", revision: save.revision, ...save.reaction } };
+    }
+    const id = game.ai_red_army_player_id;
+    // Pre-fix rooms can have exhausted their retries on a now unpayable offer.
+    // Re-arm just that decision. The AI must select a payable target or cancel via dispatch.
+    if (
+      !save.deadline &&
+      id &&
+      game.game_phase === "main" &&
+      game.current_player().id === id &&
+      game.ai_red_army_status.state === "stalled" &&
+      game.ai_red_army_status.last_run_status === "blocked_retry_exhausted"
+    ) {
+      const view = game.project(id);
+      const live = view.red_army_state_security_targets ?? [];
+      const staleOffer = choice?.choice_key === "red_army_state_security_target" &&
+        choice.player_id === id && choice.choice_id && !game.current_player().hand.length &&
+        view.pending_choice?.cancellable && view.pending_choice.targets.some((offer: Data) =>
+          !live.some((target: Data) => target.player_id === offer.player_id && target.town === offer.town),
+        );
+      const staleHand = !choice && game.turn_phase === "action" && game.current_player().hand.some(c =>
+        ["派遣間諜", "內應間諜", "武裝者", "武裝小隊", "武裝集團", "離間", "爆料黑幕", "產業滲透"].includes(c.name),
+      );
+      if (staleOffer || staleHand) {
+        save = { ...save, deadline: { kind: "ai", key: id, revision: save.revision, at: save.nextDecision } };
+      }
+    }
+    return new Session(game, presentation, reschedule, save);
   }
 
   // A second display can add or remove its hold without changing the public revision.
@@ -212,8 +270,13 @@ export class Session {
   }
 
   private publish(actor?: string, result?: Data) {
-    this.revision++;
+    this.broadcast(actor, result);
+    if (actor && actor === this.game.ai_red_army_player_id) this.nextDecision = Date.now() + 3000;
     this.schedule();
+  }
+
+  private broadcast(actor?: string, result?: Data) {
+    this.revision++;
     const views = new Map<string, PlayerView>();
     for (const client of this.clients.values()) {
       const id = client.playerId;
@@ -244,12 +307,25 @@ export class Session {
       if (result.error) return result.error;
       if (next.ai_red_army_status.state === "stalled") next.ai_red_army_status = { state: "idle" };
       if (id === next.ai_red_army_player_id) {
+        const unchanged = action.action === "advance" && next.game_phase === "main" &&
+          next.turn === this.game.turn && next.turn_phase === this.game.turn_phase &&
+          next.current_player().id === id && next.current_event?.id === this.game.current_event?.id &&
+          !next.pending_choice && !next.hk_free_base_relocation;
+        if (unchanged && this.game.ai_red_army_status.last_run_status === "no_progress") {
+          return "Repeated advance without progress";
+        }
         if (action.action === "advance" && next.ai_red_army_ack) next.ai_red_army_ack.released = true;
-        reportStep(this.game, next, id);
-        this.nextDecision = Date.now() + 3000;
+        try {
+          reportStep(this.game, next, id);
+        } catch {
+          // Never roll back a legal action or fall back to private logs for a failed display.
+          next.ai_red_army_public_report = null;
+          console.error("Red Army public report unavailable");
+        }
         next.ai_red_army_status = {
           state: next.game_phase === "finished" ? "finished" : "idle",
           steps_taken: 1,
+          ...(unchanged ? { last_run_status: "no_progress" } : {}),
         };
       }
     } catch (error) {
@@ -266,7 +342,7 @@ export class Session {
     this.reschedule(this.scheduled);
   }
 
-  private schedule() {
+  private schedule(allowAi = true) {
     const game = this.game;
     if (this.disposed || game.game_phase === "finished") return this.setDeadline(null);
     const choice = game.pending_choice;
@@ -278,7 +354,7 @@ export class Session {
     const id = game.ai_red_army_player_id;
     const actor = choice?.player_id ?? game.current_player().id;
     let next: Deadline | null = null;
-    if (id && id === actor && game.ai_red_army_status.state !== "stalled") {
+    if (allowAi && id && id === actor && game.ai_red_army_status.state !== "stalled") {
       const ack = game.ai_red_army_ack;
       next =
         ack && !ack.released
@@ -322,7 +398,16 @@ export class Session {
       purchased_cards_this_turn_count: game.turn_log.purchased_cards_this_turn?.length ?? 0,
     };
     const { factions, cardPresentation } = this.presentation;
-    const actions = candidates(view, id, factions, cardPresentation.cards);
+    let actions;
+    try {
+      actions = candidates(view, id, factions, cardPresentation.cards);
+    } catch {
+      game.ai_red_army_status = { state: "error", steps_taken: 0 };
+      this.broadcast();
+      // Preserve the reaction timeout, but wait for a state change before trying the policy again.
+      this.schedule(false);
+      return;
+    }
     for (const candidate of actions.slice(0, 3)) {
       const action = parseAction(candidate);
       if (!action) continue;
@@ -346,7 +431,7 @@ export class Session {
     if (actions.length) {
       game.ai_red_army_status = {
         state: "stalled",
-        last_run_status: "blocked_retry_exhausted",
+        last_run_status: game.ai_red_army_status.state === "stalled" ? "recovery_exhausted" : "blocked_retry_exhausted",
         steps_taken: 0,
       };
       this.publish();

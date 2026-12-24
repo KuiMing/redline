@@ -1,21 +1,23 @@
-"""uv run --frozen python tests/parity/events/run.py /path/to/python-baseline"""
+"""uv run --frozen python tests/parity/events/run.py /path/to/python-baseline [--port]"""
 
+from copy import deepcopy
 import json
 import random
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 baseline = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(baseline))
 from server import game
-from cases import scenarios
+from cases import port_scenarios, scenarios
 
 if not Path(game.__file__).resolve().is_relative_to(baseline):
     raise RuntimeError('Wrong Python baseline')
 
-# Both engines use the identity permutation, prefix sample and first index.
+# Both engines use the identity permutation, prefix sample (unless specified) and first index.
 random.shuffle = lambda xs: None
 random.sample = lambda xs, k: list(xs)[:k]
 random.choice = lambda xs: xs[0]
@@ -61,8 +63,22 @@ class Trial:
         current = start if current is None else current
         self.input = dict(players=players, events=events, start=start, current=current,
                           supply=supply or {}, steps=self.steps)
-        self.g = g = game.Game([(p['id'], p['id']) for p in players], 'all_cards',
-                               {p['id']: p['faction'] for p in players})
+        seats = [(p['id'], p['id']) for p in players]
+        factions = {p['id']: p['faction'] for p in players}
+        if events is None:
+            # Cover every drawable definition, without replacing the real event deck.
+            indices = self.input['sample'] = [0, 1, 2, *range(5, 20), 21, 23]
+
+            def sample(pool, n):
+                assert len(pool) == 25 and n == len(indices)
+                return [pool[i] for i in indices]
+
+            with patch('random.sample', sample):
+                g = game.Game(seats, 'all_cards', factions)
+            assert g.current_event is None and len(g.event_deck.draw_pile) == 20
+        else:
+            g = game.Game(seats, 'all_cards', factions)
+        self.g = g
         self.seats = {p.id: p for p in g.players}
         for p, spec in zip(g.players, players, strict=True):
             p.base, p.organizations = spec['base'], spec['org'].copy()
@@ -75,8 +91,9 @@ class Trial:
         g.round_start_player_index, g.current_player_index = start, current
         g.pending_base_choices, g.pending_choice = {}, None
         g.turn_log, g.action_log, g.event_modifiers = g._new_turn_log(), [], []
-        g.event_deck.draw_pile = [g._event_by_name(e) for e in reversed(events)]
-        g.event_deck.discard_pile = []
+        if events is not None:
+            g.event_deck.draw_pile = [g._event_by_name(e) for e in reversed(events)]
+            g.event_deck.discard_pile = []
         self.call('_start_event_phase')
 
     def card(self, name):
@@ -166,7 +183,36 @@ def brief(value):
     return text if len(text) <= 110 else text[:109] + '…'
 
 
+def check_port_frames(t, runs):
+    # Retain the raw first difference below. Independently require the complete
+    # post-fix trace, including every field after that first difference.
+    if t.id == 'events/era/kazakh/lifecycle':
+        frames = deepcopy(t.frames)
+        for frame in frames:
+            effects = (frame['notice'] or {}).get('runtime_effects', {})
+            for effect in effects.values():
+                for pid, cards in effect.get('drawn', {}).items():
+                    if pid != frame['seat']:
+                        cards[:] = ['未知手牌'] * len(cards)
+    elif t.id in ('events/shared/spy-options', 'events/shared/north-options'):
+        frames = deepcopy(t.frames)
+        for player in frames[1]['players'].values():
+            town, = player['choice']['towns']
+            assert town['town'] == '上海' and town['target_count'] == 2
+            town['target_count'] = 1
+    elif t.id == 'events/shared/empty':
+        initial = t.frames[0]
+        frames = [initial, dict(initial, result={'error': 'No target organization within range'})]
+    else:
+        return False
+    for mode in ('live', 'restore'):
+        diff = first_diff(frames, runs[mode])
+        assert not diff, (t.id, mode, diff)
+    return True
+
+
 def row(t, runs):
+    reviewed = '--port' in sys.argv[2:] and check_port_frames(t, runs)
     status = 'match'
     evidence = f'{t.id} live+restore ({len(t.steps)} steps)'
     expected = observed = t.summary
@@ -175,7 +221,7 @@ def row(t, runs):
         if not diff:
             continue
         path, old, new = diff
-        status = 'different'
+        status = 'intentional' if reviewed else 'different'
         expected, observed = brief(old), brief(new)
         index = int(path[1:path.index(']')])
         evidence = f'{t.id} {mode} step {index + 1} {brief(t.steps[index])}: {path.split("]", 1)[1].lstrip(".")}'
@@ -194,6 +240,8 @@ def main():
         raise RuntimeError('Run without -O to verify the baseline scenarios')
     reference = game.Game([('a', 'a'), ('r', 'r')], 'all_cards', {'a': 'aomen', 'r': 'red_army'})
     trials = list(scenarios(Trial, reference))
+    if '--port' in sys.argv[2:]:
+        trials.extend(port_scenarios(Trial, reference))
     assert len({t.id for t in trials}) == len(trials)
     result = subprocess.run(['node', '--import', 'tsx', str(Path(__file__).with_name('replay.ts'))],
                             input=json.dumps([t.input for t in trials], ensure_ascii=False),

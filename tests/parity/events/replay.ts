@@ -17,7 +17,7 @@ type Seat = {
 };
 type Input = {
   players: Seat[]; start: number; current: number; supply: Record<string, number>;
-  events: string[]; steps: [keyof Game, ...unknown[]][];
+  events: string[] | null; sample?: number[]; steps: [keyof Game, ...unknown[]][];
 };
 
 function frame(g: Game, result: unknown) {
@@ -46,8 +46,16 @@ function frame(g: Game, result: unknown) {
 }
 
 function replay(input: Input, reload: boolean) {
+  const indices = input.sample;
+  const random: RandomSource = indices ? {
+    ...fixed,
+    sample(xs, count) {
+      if (xs.length !== 25 || count !== indices.length) throw new Error("Unexpected event sample");
+      return indices.map(i => xs[i]);
+    },
+  } : fixed;
   let g = new Game(input.players.map(p => [p.id, p.id]), "all_cards",
-    Object.fromEntries(input.players.map(p => [p.id, p.faction])), fixed);
+    Object.fromEntries(input.players.map(p => [p.id, p.faction])), random);
   const seats = new Map(g.players.map(p => [p.id, p]));
   function card(name: string) {
     const c = g.structured_cards.find(c => c.name === name);
@@ -77,12 +85,14 @@ function replay(input: Input, reload: boolean) {
   g.turn_log = g._new_turn_log();
   g.action_log = [];
   g.event_modifiers = [];
-  g.event_deck.draw_pile = input.events.toReversed().map(id => g._event_by_name(id)!);
-  g.event_deck.discard_pile = [];
+  if (input.events !== null) {
+    g.event_deck.draw_pile = input.events.toReversed().map(id => g._event_by_name(id)!);
+    g.event_deck.discard_pile = [];
+  }
   const frames: string[] = [];
   for (const [name, ...args] of input.steps) {
     try {
-      if (reload) g = restore(snapshot(g), fixed);
+      if (reload) g = restore(snapshot(g), random);
       const values = args.map(arg => {
         if (typeof arg === "string" && arg.startsWith("@")) return g.players.find(p => p.id === arg.slice(1));
         if (typeof arg === "string" && arg.startsWith("#")) return card(arg.slice(1));

@@ -235,3 +235,54 @@ def factions(game):
         ('中紀委', 'no hand', dict(hand=[])), ('中紀委', 'subset', dict(picks=[[1]])),
     ]:
         yield name, cond, dict(op='activate', faction=owners[name], **opts)
+
+
+def port_effects(game, play):
+    # Drive both hits, rather than seeding the per-turn base counter.
+    for cancel in (False, True):
+        trace = play('base-' + ('cancel' if cancel else 'twice'), '臺灣奧援',
+                     '連打兩張三級臺灣奧援；' + ('首張被情報網取消' if cancel else '第二次才取代北京'),
+                     towns=['天津', '臺北'], hand=['臺灣奧援'], tier=3, follow='second',
+                     enemy_base='北京', enemy_towns=['北京'], enemy_hand=['情報網'] if cancel else [],
+                     picks=[1] if cancel else [])
+        assert trace[2]['seats']['b']['towns'] == {'北京': 1}
+        assert trace[-1]['result']['built'] == trace[-1]['result']['red_base_destroyed'] == (not cancel)
+        assert trace[-1]['turn']['red_army_base_dissolves']['a:北京'] == (1 if cancel else 2)
+
+    for cancel in (False, True):
+        trace = play('loan-' + ('cancel' if cancel else 'build'), '模仿戰術',
+                     '借組織經驗乙，' + ('放過模仿後取消建設' if cancel else '連建兩處後歸還'),
+                     enemy_draw=['組織經驗乙'], target='b', follow='loan',
+                     enemy_hand=['情報網'] if cancel else [], picks=[0, 1] if cancel else [])
+        assert trace[0]['seats']['b']['draw'] == trace[-1]['seats']['b']['draw']
+        assert len(trace[-1]['seats']['a']['towns']) == (1 if cancel else 3)
+        if cancel:
+            assert trace[-1]['result']['canceled_card'] == '組織經驗乙'
+
+    market = ['宣傳家', '思想家', '資助者', '資本家', '分神', '內鬥', '組織經驗乙']
+    trace = play('market-build', '企業人脈', '借用隨機槽位建兩處，購買區不補牌', market=market, picks=[6])
+    assert trace[2]['result']['purchase_index'] == 6 and len(trace[-1]['seats']['a']['towns']) == 3
+    assert all(trace[0][zone] == trace[-1][zone] for zone in ('market', 'stock', 'supply'))
+
+    trace = play('conflict-order', '情報網', '逆座次指定三人，內鬥、分神各剩一張',
+                 extra=2, picks=[0, [2, 1, 0]], supply={'內鬥': 1, '分神': 1})
+    assert [[c[0] for c in trace[-1]['seats'][pid]['discard']] for pid in 'dcb'] == [['內鬥'], ['分神'], []]
+
+    trace = play('support-counter', '天方奧援', '反制情報網後，對手從剩餘手牌選棄',
+                 tier=1, hand=['爆料黑幕'], enemy_hand=['情報網', '領導', '戰略'], picks=[1, 1, 0, 1])
+    assert trace[-1]['result']['discarded_card'] == '戰略'
+    assert [c[0] for c in trace[-1]['seats']['b']['hand']] == ['領導']
+
+    trace = play('support-short', '天方奧援', '對手放棄反應，三級隨機棄二只剩一張',
+                 tier=3, towns=['北京', game.towns_by_ruler['天方'][0]], enemy_hand=['情報網'], picks=[0, 0])
+    assert trace[-1]['result']['discarded_cards'] == ['情報網']
+
+    trace = play('armed-empty', '武裝集團', '對手打出最後一張牌後被反制，無牌可棄，不獎勵抽牌',
+                 target='b', hand=['爆料黑幕'], enemy_hand=['情報網'], picks=[1, 1])
+    assert not trace[-1]['seats']['b']['hand'] and not trace[-1]['turn'].get('successful_discard')
+    assert len(trace[-1]['seats']['a']['hand']) == 1  # 爆料黑幕 only.
+
+    trace = play('red-aid-cancel', '紅軍奧援', '紅軍主動出牌遭取消，不抽牌也不轉交',
+                 faction=RED, extra=1, enemy_hand=['情報網'], picks=[1])
+    assert trace[-1]['result']['canceled'] and trace[-1]['seats']['a']['discard'][-1][0] == '紅軍奧援'
+    assert trace[-1]['seats']['a']['draw'] == trace[0]['seats']['a']['draw']

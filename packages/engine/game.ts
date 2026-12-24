@@ -1040,7 +1040,7 @@ export class Game extends CardPlayMixin {
       if (!present(this._can_dissolve_base_target(owner, town)[0])) {
         continue;
       }
-      if (present(this._player_has_ability(owner, "盟旗學校")) && !present(red?.hand ?? null)) {
+      if (!present(red?.hand) && this._requires_dissolve_discard(red, owner)) {
         continue;
       }
       targets.push({ id: `${owner.id}:${town}`, player_id: owner.id, town, label: `${owner.name}｜${town}` });
@@ -1630,6 +1630,17 @@ export class Game extends CardPlayMixin {
       return { playable: false, reason: "這張奧援卡目前沒有合法目標。", no_legal_target: true };
     }
     return { playable: true };
+  }
+
+  _project_card_legality(player: Player, card: Card) {
+    const legality = this._card_action_legality(player, card);
+    if (player.id !== this.ai_red_army_player_id || !legality.playable) return legality;
+    if (["爆料黑幕", "產業滲透"].includes(card.name)) return { playable: false };
+    if (!["武裝者", "武裝小隊", "武裝集團", "派遣間諜", "內應間諜", "離間"].includes(card.name)) return legality;
+    // Limit targeting to public board information and hand counts, never other hands' contents.
+    const target_ids = this.players.filter(p => p !== player &&
+      (card.name === "離間" || !this._ranged_card_error(player, card, p))).map(p => p.id);
+    return { playable: target_ids.length > 0, target_ids };
   }
 
   _card_can_queue_build(card: Card) {
@@ -2601,7 +2612,7 @@ export class Game extends CardPlayMixin {
     );
     for (const other of this._non_red_players()) {
       [ok] = this._red_army_can_use_action(player, "國安部", other?.id ?? null);
-      if (!present(ok)) {
+      if (!present(ok) || (!present(player.hand) && this._requires_dissolve_discard(player, other))) {
         continue;
       }
       for ([town, count] of pairs(other.organizations ?? {})) {
@@ -2653,7 +2664,7 @@ export class Game extends CardPlayMixin {
   _start_red_army_state_security(player: Player) {
     const targets = this._red_army_state_security_targets(player);
     if (!present(targets)) {
-      return { error: "No valid State Security target" };
+      return { error: "No valid State Security target", reason: "no_dissolve_target" };
     }
     this._set_pending_target_choice(
       player,
@@ -3020,8 +3031,12 @@ export class Game extends CardPlayMixin {
     this._apply_guerrilla_on_build(player, town);
   }
 
+  _requires_dissolve_discard(attacker: Player | null, defender: Player): boolean {
+    return attacker !== defender && this._player_has_ability(defender, "盟旗學校");
+  }
+
   _can_target_org_with_dissolve(attacker: Player, defender: Player, source = "card") {
-    if (attacker !== defender && present(this._player_has_ability(defender, "盟旗學校"))) {
+    if (this._requires_dissolve_discard(attacker, defender)) {
       if (!present(attacker.hand)) {
         return [false, "盟旗學校：須先棄1張手牌，才可以瓦解蒙古組織"];
       }
@@ -3778,11 +3793,10 @@ export class Game extends CardPlayMixin {
   }
 
   _check_victory(): void {
-    let win, winner;
-    [win, winner] = this.victory_engine.evaluate(this);
-    if (present(win)) {
+    const winner = this.victory_engine.evaluate(this);
+    if (winner) {
       this.game_phase = GamePhase.FINISHED;
-      this.winner = winner;
+      this.winner = winner.faction_id === "red_army" ? "red_army" : winner.name;
       this.co_winners = this.victory_engine.co_winners(this, winner);
       if (present(this.co_winners)) {
         this.log(`共同勝利者：${this.co_winners.join("、")}`);
@@ -4241,7 +4255,26 @@ export class Game extends CardPlayMixin {
         `${player.name} moved 1 shared organization from ${origin_owner.name}:${from_town} to ${to_town} via ${mode}`,
       );
     }
+    const choice = this.pending_choice;
+    if (choice?.choice_key === "card_build_organization") {
+      const towns = this._live_pending_town_choices(player, choice);
+      if (!present(towns)) return this._finish_exhausted_build(player, choice);
+      // A move can change which town an index addresses. Expire the old menu on commit, not on read.
+      this.pending_choice = { ...choice, towns, choice_id: undefined };
+    }
     return { success: true };
+  }
+
+  _finish_exhausted_build(player: Player, choice: Data) {
+    this.pending_choice = null;
+    // Keep the card's independent effects. The queue counts unfulfilled builds and settles triggers.
+    for (const effect of choice.context?.remaining_effects ?? []) {
+      if (effect.type !== "build") this.effect_engine.execute(effect, player, this, choice.context);
+    }
+    this._queued_card_build_choices.unshift(choice);
+    const result = this._activate_next_queued_card_build(player);
+    this._continue_era_and_event_flows();
+    return this.pending_choice ? { ...result, pending_choice: true } : result;
   }
 
   _card_purchase_cost(card: Card) {
@@ -4956,6 +4989,18 @@ export class Game extends CardPlayMixin {
     let notification: any = null;
     if (present(this.era_notification)) {
       notification = { ...this.era_notification };
+      // Draws also appear in the persisted activation result. Never redact the shared record in place.
+      if (viewer_player && notification.runtime_effects) {
+        notification.runtime_effects = { ...notification.runtime_effects };
+        for (const [side, effect] of pairs(notification.runtime_effects)) {
+          if (!effect.drawn) continue;
+          const drawn = { ...effect.drawn };
+          for (const id of Object.keys(drawn)) {
+            if (id !== viewer_player.id) drawn[id] = drawn[id].map(() => "未知手牌");
+          }
+          notification.runtime_effects[side] = { ...effect, drawn };
+        }
+      }
       active_match =
         listOf(active_era_details).find((e) => (e.id ?? null) === (notification.id ?? null)) ?? null;
       if (present(active_match)) {
@@ -5144,7 +5189,7 @@ export class Game extends CardPlayMixin {
           : listOf(p.hand).map((_) => null),
       hand_action_legality:
         viewer_player_id == null || p.id === viewer_player_id
-          ? listOf(p.hand).map((card) => this._card_action_legality(p, card))
+          ? listOf(p.hand).map((card) => this._project_card_legality(p, card))
           : listOf(p.hand).map((_) => null),
       deck_count: present(p.deck) ? size(p.deck.draw_pile) : 0,
       discard_count: present(p.deck) ? size(p.deck.discard_pile) : 0,
@@ -5188,6 +5233,13 @@ export class Game extends CardPlayMixin {
       choice.towns = [];
       choice.choice_id = null;
       if (choice.type !== "reaction_choice") choice.prompt = "等待其他玩家完成選擇。";
+    }
+    // The saved result predates seat IDs. Only a name collision needs the final board as a tie-breaker.
+    if (this.winner) {
+      const seats = this.players.filter(p => p.name === this.winner ||
+        (this.winner === "red_army" && p.faction_id === "red_army"));
+      const winner = seats.length === 1 ? seats[0] : this.victory_engine.evaluate(this);
+      return { ...view, current_player_id: this.current_player().id, winner_player_id: winner?.id };
     }
     return { ...view, current_player_id: this.current_player().id };
   }

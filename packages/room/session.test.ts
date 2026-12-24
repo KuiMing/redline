@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { presentation as livePresentation } from "../../apps/local/backend.ts";
+import { candidates } from "../ai/index.ts";
 import { Game } from "../engine/game.ts";
 import { Card } from "../engine/models.ts";
 import { GameRandom } from "../engine/random.ts";
@@ -360,6 +362,290 @@ it("reports the borrowed 企業人脈 slot and movement to its owner, not the pr
     zone_label: "購買區槽位 8",
   });
   expect(peer.last().last_action_result).toBeUndefined();
+});
+
+function securityGame(mixed = false) {
+  const seats: [string, string][] = [
+    ["red", "Red"],
+    ["m", "Mongol"],
+  ];
+  if (mixed) seats.push(["b", "Betty"]);
+  const game = new Game(
+    seats,
+    "sample_53",
+    { red: "red_army", m: "mongol", b: "taiwan_green" },
+    new GameRandom(57),
+    { red: "北京", b: "臺北" },
+  );
+  const idle = game._event_by_name("quiet_times")!;
+  game.event_deck.draw_pile = [idle, idle];
+  expect(game.set_base_choice("m", "烏蘭巴托")).toEqual({ success: true });
+  game.current_player_index = 0;
+  game.purchase_area = [];
+  game.purchase_deck.draw_pile = [];
+  for (const player of game.players) {
+    player.hand = [];
+    player.moves_left = 0;
+    player.resources = { money: 0, propaganda: 0 };
+  }
+  game.players[1].organizations.天津 = 1;
+  if (mixed) Object.assign(game.players[2].organizations, { 石家莊: 1, 濟南: 1 });
+  return game;
+}
+
+function securityAI(game: Game) {
+  game.ai_red_army_player_id = "red";
+  let room = new Session(game, livePresentation, vi.fn());
+  // Restore before every delivery, including between declaration and payment.
+  return function step() {
+    const deadline = room.deadline!;
+    expect(deadline).toEqual({
+      kind: "ai",
+      key: "red",
+      revision: room.revision,
+      at: 1000 + 3000 * room.revision,
+    });
+    room = Session.restore(JSON.parse(JSON.stringify(room.save())), livePresentation, vi.fn());
+    vi.setSystemTime(deadline.at);
+    room.fire(deadline);
+    room.fire(deadline);
+    expect(room.revision).toBe(deadline.revision + 1);
+    expect(room.game.ai_red_army_status.state).toBe("idle");
+    return room;
+  };
+}
+
+function expectHandoff(room: Session) {
+  expect(room.game.current_player().id).toBe("m");
+  expect(room.game.turn).toBe(2);
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.deadline).toBeNull();
+}
+
+it("rejects an unaffordable 國安部 before prompting a human opponent for a reaction", () => {
+  const game = securityGame();
+  game.players[1].hand = [new Card("爆料黑幕", "action")];
+  const { room, connect } = sessionFixture(game);
+  const red = connect("red");
+  const rival = connect("m");
+  const before = room.save();
+  red.message({ action: "faction_action", name: "國安部", target_player_id: "m" });
+  expect(red.last()).toMatchObject({
+    error: expect.stringContaining("沒有可以瓦解"),
+    red_army_state_security_targets: [],
+  });
+  expect(rival.messages).toHaveLength(1);
+  expect(rival.last()).not.toHaveProperty("red_army_state_security_targets");
+  expect(room.save()).toStrictEqual(before);
+});
+
+it("takes 政工部 instead of an unpayable 天津 choice and hands off on the next tick", () => {
+  const game = securityGame();
+  const step = securityAI(game);
+  const first = step();
+  expect(first.game.pending_choice).toBeNull();
+  expect(first.game.turn_log.red_army_targeted_actions).toEqual({ "政工部:m": true });
+  expect(first.game.players[1].deck.draw_pile.at(-1)?.name).toBe("內鬥");
+  const done = step();
+  expect(done.game.players[1].organizations.天津).toBe(1);
+  expectHandoff(done);
+});
+
+it("legally cancels a restored, now unpayable 國安部 offer before choosing another action", () => {
+  const game = securityGame();
+  const red = game.players[0];
+  // Reproduce the pending offer written by the old engine, before the AI answered.
+  red.hand = [new Card("追隨者", "propaganda")];
+  expect(game._activated_faction_action(red, "國安部")).toEqual({ pending_choice: true });
+  red.hand = [];
+  const step = securityAI(game);
+  const cancelled = step();
+  expect(cancelled.game.pending_choice).toBeNull();
+  expect(cancelled.game.turn_log.red_army_action_count).toBe(0);
+  expect(cancelled.game.action_log.at(-1)).toContain("取消了 國安部");
+  expect(step().game.turn_log.red_army_targeted_actions).toEqual({ "政工部:m": true });
+  const done = step();
+  expect(done.game.players[1].organizations.天津).toBe(1);
+  expect(done.game.players[0].deck.discard_pile).toEqual([]);
+  expectHandoff(done);
+});
+
+it("resumes only a known stalled legacy 國安部 offer and cancels via ordinary dispatch", () => {
+  const game = securityGame();
+  const red = game.players[0];
+  game.ai_red_army_player_id = red.id;
+  game.ai_red_army_status = { state: "stalled", last_run_status: "blocked_retry_exhausted", steps_taken: 0 };
+  const save = () => new Session(game, livePresentation, vi.fn()).save();
+  const unrelated = save();
+  expect(Session.restore(unrelated, livePresentation, vi.fn()).deadline).toBeNull();
+  red.hand = [new Card("追隨者", "propaganda")];
+  expect(game._activated_faction_action(red, "國安部")).toEqual({ pending_choice: true });
+  expect(Session.restore(save(), livePresentation, vi.fn()).deadline).toBeNull();
+  red.hand = [];
+  const blocked = save();
+  expect(blocked.deadline).toBeNull();
+  const room = Session.restore(blocked, livePresentation, vi.fn());
+  const deadline = room.deadline!;
+  expect(deadline).toEqual({ kind: "ai", key: red.id, revision: 0, at: Date.now() });
+  expect(room.game.pending_choice?.choice_id).toBe(game.pending_choice?.choice_id);
+  room.fire(deadline);
+  room.fire(deadline);
+  expect(room.revision).toBe(1);
+  expect(room.game.action_log.at(-1)).toContain("取消了 國安部");
+  expect(room.game.players[1].organizations.天津).toBe(1);
+  expect(room.game.turn_log.red_army_action_count).toBe(0);
+  expect(room.deadline?.revision).toBe(1);
+});
+
+it("resumes an exhausted legacy 國安部 decision with a remaining legal target", () => {
+  const game = securityGame(true);
+  const red = game.players[0];
+  game.ai_red_army_player_id = red.id;
+  red.hand = [new Card("追隨者", "propaganda")];
+  expect(game._activated_faction_action(red, "國安部")).toEqual({ pending_choice: true });
+  expect(game.pending_choice?.targets.map((t: { town: string }) => t.town)).toEqual(["天津", "石家莊"]);
+  red.hand = [];
+  game.ai_red_army_status = { state: "stalled", last_run_status: "blocked_retry_exhausted", steps_taken: 0 };
+  const save = new Session(game, livePresentation, vi.fn()).save();
+  expect(save.deadline).toBeNull();
+  const room = Session.restore(save, livePresentation, vi.fn());
+  const wake = room.deadline!;
+  expect(wake).toMatchObject({ kind: "ai", revision: 0 });
+  room.fire(wake);
+  room.fire(wake);
+  expect(room.revision).toBe(1);
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.game.turn_log.red_army_targeted_actions).toEqual({ "國安部:b": true });
+  expect(room.game.players[1].organizations.天津).toBe(1);
+  expect(room.game.players[2].organizations.石家莊).toBeUndefined();
+  expect(room.deadline?.revision).toBe(1);
+});
+
+it("announces and dissolves only the payable, in-range target in a mixed 國安部 menu", () => {
+  const game = securityGame(true);
+  const view = game.project("red");
+  expect(view.red_army_state_security_targets).toEqual([{ player_id: "b", town: "石家莊" }]);
+  const { factions, cardPresentation } = livePresentation;
+  expect(candidates(view, "red", factions, cardPresentation.cards)[0]).toEqual({
+    action: "faction_action",
+    name: "國安部",
+    target_player_id: "b",
+  });
+  const step = securityAI(game);
+  const first = step();
+  expect(first.game.project("red").pending_choice?.targets).toMatchObject([{ player_id: "b", town: "石家莊" }]);
+  expect(first.game.project("m").pending_choice).toMatchObject({ choice_id: null, targets: [] });
+  const paid = step();
+  expect(paid.game.turn_log.red_army_targeted_actions).toEqual({ "國安部:b": true });
+  expect(paid.game.players[0].deck.discard_pile).toEqual([]);
+  expect(paid.game.players[1].organizations.天津).toBe(1);
+  expect(paid.game.players[2].organizations).toEqual({ 臺北: 1, 濟南: 1 });
+  expect(step().game.turn_log.red_army_action_count).toBe(2);
+  expectHandoff(step());
+});
+
+it("charges exactly one card for 盟旗學校 and credits only Mongolia on actual dissolution", () => {
+  const game = securityGame();
+  game.current_event = game._event_by_name("national_people_congress");
+  game.event_progress = game._new_event_progress(game.current_event);
+  const cost = new Card("追隨者", "propaganda", { propaganda: 1 });
+  game.players[0].hand = [cost];
+  const step = securityAI(game);
+  const opened = step();
+  const choice = opened.game.project("red").pending_choice!;
+  expect(choice).toMatchObject({
+    player_id: "red",
+    choice_key: "red_army_state_security_target",
+    choice_id: expect.any(String),
+    targets: [{ player_id: "m", town: "天津" }],
+  });
+  expect(opened.game.players[0].hand).toEqual([cost]);
+  expect(opened.game.event_progress.completed_player_ids).toEqual([]);
+  const paid = step();
+  expect(paid.game.players[0].hand).toEqual([]);
+  expect(paid.game.players[0].deck.discard_pile).toEqual([cost]);
+  expect(paid.game.players[1].organizations).toEqual({ 烏蘭巴托: 1 });
+  expect(paid.game.turn_log.red_army_action_count).toBe(1);
+  expect(paid.game.event_progress).toMatchObject({
+    completed_player_ids: ["m"],
+    player_progress: { m: { count: 1, met: true, result: null } },
+    settled: false,
+  });
+  expect(paid.game.pending_choice).toBeNull();
+  expectHandoff(step());
+});
+
+it("rechecks 盟旗學校 at submission and commits neither stale nor unpaid choices", () => {
+  const game = securityGame();
+  game.players[0].hand = [new Card("追隨者", "propaganda")];
+  const { room, connect } = sessionFixture(game);
+  const red = connect("red");
+  red.message({ action: "faction_action", name: "國安部" });
+  const answer = { action: "resolve_choice", index: 0 };
+  const choice_id = red.last().pending_choice.choice_id;
+  expect(choice_id).toBeTruthy();
+  red.message(answer);
+  expect(red.last().error).toBe("Invalid action");
+  red.message({ ...answer, choice_id: "stale" });
+  expect(red.last().error).toBe("Stale pending choice");
+  expect(room.revision).toBe(1);
+  // Simulate an old offer made before the payment check.
+  room.game.players[0].hand = [];
+  const before = room.save();
+  red.message({ ...answer, choice_id });
+  expect(red.last().error).toContain("盟旗學校");
+  expect(room.save()).toStrictEqual(before);
+  red.message({ action: "cancel_choice", choice_id });
+  expect(room.game.pending_choice).toBeNull();
+  expect(room.game.players[1].organizations.天津).toBe(1);
+  expect(room.game.turn_log.red_army_action_count).toBe(0);
+});
+
+it("restores an AI reaction ID only for its owner and never submits without it", () => {
+  const { room, connect } = fixture(true);
+  room.game.current_player_index = 1;
+  room.game.players[1].hand = [new Card("領導", "command")];
+  room.game.players[0].hand = [new Card("爆料黑幕", "action")];
+  const actor = connect("b");
+  actor.message(play);
+  const id = room.game.project("a").pending_choice!.choice_id;
+  expect(id).toBeTruthy();
+  expect(actor.last().pending_choice.choice_id).toBeNull();
+  const valid = restart(room);
+  expect(valid.game.project("a").pending_choice!.choice_id).toBe(id);
+  valid.fire(valid.deadline!);
+  expect(valid.revision).toBe(2);
+  expect(valid.game.pending_choice).toBeNull();
+  expect(valid.game.current_player().id).toBe("b");
+  expect(valid.deadline).toBeNull();
+
+  // Only a malformed save, not the engine's setter, can omit the owner's ID.
+  room.game.pending_choice!.choice_id = null;
+  const malformed = restart(room);
+  const before = snapshot(malformed.game);
+  malformed.fire(malformed.deadline!);
+  expect(malformed.revision).toBe(1);
+  expect(snapshot(malformed.game)).toStrictEqual(before);
+  expect(malformed.deadline).toBeNull();
+});
+
+it("dispatches the concrete 北京 option in a synthetic restored AI base selection", () => {
+  const { room } = fixture(true);
+  const game = room.game;
+  game.game_phase = "base_selection";
+  game.players[0].base = null;
+  game.players[0].organizations = {};
+  game.pending_base_choices = { a: { labels: ["北京"], resolved: { 北京: ["北京"] } } };
+  expect(game.set_base_choice("a", "北京", "wrong")).toEqual({ error: "Invalid base option" });
+  expect(game.set_base_choice("a", "天津", "北京")).toEqual({ error: "Invalid base choice" });
+  const restored = restart(room);
+  restored.fire(restored.deadline!);
+  expect(restored.revision).toBe(1);
+  expect(restored.game.players[0]).toMatchObject({ base: "北京", organizations: { 北京: 1 } });
+  expect(restored.game.game_phase).toBe("main");
+  expect(restored.game.pending_base_choices).toEqual({});
+  expect(restored.game.current_player().id).toBe("b");
+  expect(restored.deadline).toBeNull();
 });
 
 it("resolves a mandatory two-card event discard and schedules the next AI decision", () => {

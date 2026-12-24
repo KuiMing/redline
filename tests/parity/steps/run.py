@@ -11,19 +11,6 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 REPLAY = HERE.parents[1] / "replay"
-BASE = Path(sys.argv[1]).resolve()
-sys.path[:0] = [str(BASE), str(BASE / "scripts/tests"), str(REPLAY)]
-
-import game_replay_harness as harness
-from export_random import SEEDS, record
-
-# export_random normally imports the local server. Use its recorder, not that server.
-sys.path[:0] = [str(BASE), str(BASE / "scripts/tests")]
-import server.game
-import board
-
-if not Path(server.game.__file__).resolve().is_relative_to(BASE):
-    raise RuntimeError("Wrong Python engine")
 
 
 def reference():
@@ -89,4 +76,19 @@ def compare():
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    BASE = Path(sys.argv[1]).resolve()
+    sys.path[:0] = [str(BASE), str(BASE / "scripts/tests"), str(REPLAY)]
+
+    import game_replay_harness as harness
+    from export_random import SEEDS, record
+
+    # export_random normally imports the local server. Use its recorder, not that server.
+    sys.path[:0] = [str(BASE), str(BASE / "scripts/tests")]
+    import server.game
+    import board
+
+    if not Path(server.game.__file__).resolve().is_relative_to(BASE):
+        raise RuntimeError("Wrong Python engine")
+
     print(json.dumps([*compare(), *board.compare(first_difference)], ensure_ascii=False))

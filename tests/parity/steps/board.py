@@ -3,13 +3,9 @@
 import json
 import random
 import subprocess
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
-
-from game_replay_harness import capture_step
-from server.cards import Card
-from server.game import Game
-from server.game_map_rules import REGION_ALIAS_TO_RULER
 
 
 def fixtures():
@@ -78,6 +74,9 @@ def fixtures():
 
 
 def prepare(c):
+    from server.cards import Card
+    from server.game import Game
+
     seats = [("a", "A"), ("r", "R")]
     factions = {"a": c.get("faction", "liberals"), "r": c.get("defender", "red_army")}
     if c.get("shared"):
@@ -134,6 +133,8 @@ def apply(g, op, *args):
             g.resolve_pending_choice("a", targets.index("天津"))
         return {"options": targets, "天津": str(g.players[1].organizations.get("天津"))}
     if op == "routes":
+        from server.game_map_rules import REGION_ALIAS_TO_RULER
+
         return {"towns": {t: [g._is_inside_wall_town(t), sorted(g._town_neighbors(t)),
                                sorted(g._towns_within_steps([t], 2))] for t in g.map["towns"]},
                 "aliases": {k: g._towns_for_region_alias(k) for k in REGION_ALIAS_TO_RULER}}
@@ -149,6 +150,8 @@ def apply(g, op, *args):
 
 
 def play(c):
+    from game_replay_harness import capture_step
+
     game = prepare(c)
     trace = []
     for op in [["init"], *c["ops"]]:
@@ -188,6 +191,26 @@ def summary(trace):
     return " → ".join(describe(step["extra"]) for step in trace[1:])
 
 
+def empty_supply_change(trace, runs, first_difference):
+    # Only the return count and its three projections can differ. Keep the raw trace for the report.
+    if len(trace) != 2 or runs.keys() != {"live", "restore"}:
+        return False
+    before, after = deepcopy(trace)
+    if after["extra"] != {"zone": "static_supply", "name": "宣傳家", "count": 2}:
+        return False
+    after["extra"]["count"] = 1
+    viewers = {"a", "r", "__public__"}
+    if before["states"].keys() != viewers or after["states"].keys() != viewers:
+        return False
+    for viewer in viewers:
+        initial = before["states"][viewer]["static_purchase_supply"]
+        supply = after["states"][viewer]["static_purchase_supply"]
+        if first_difference([initial.get("宣傳家"), supply.get("宣傳家")], [0, 2]):
+            return False
+        supply["宣傳家"] = 1
+    return all(first_difference([before, after], run) is None for run in runs.values())
+
+
 def compare(first_difference):
     cases = list(fixtures())
     output = subprocess.check_output(["node", "--import", "tsx", Path(__file__).with_suffix(".ts")],
@@ -207,7 +230,7 @@ def compare(first_difference):
             if diff:
                 path, left, right = diff
                 evidence += f" {path}: {str(left)[:120]} → {str(right)[:120]}"
-                if not restore_diff and c["name"] == "empty-supply" and (path, left, right) == ("[1].extra.count", 2, 1):
+                if c["name"] == "empty-supply" and empty_supply_change(expected, runs, first_difference):
                     status = "intentional"
                     evidence += " (LOCAL_VALIDATION.md §差異與回復 1)"
             condition = c["name"]

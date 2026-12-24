@@ -1,4 +1,4 @@
-"""uv run --frozen python tests/parity/victory/run.py /path/to/python-baseline"""
+"""uv run --frozen python tests/parity/victory/run.py /path/to/python-baseline [--port]"""
 
 import json
 import random
@@ -163,7 +163,7 @@ def row(case, expected, runs):
 def main():
     catalog = setup([{'id': 'P1', 'faction': 'liberals', 'orgs': {}},
                      {'id': 'P2', 'faction': 'red_army', 'orgs': {}}], [])
-    fixtures = list(cases(catalog))
+    fixtures = list(cases(catalog, port='--port' in sys.argv[2:]))
     assert len({c['id'] for c in fixtures}) == len(fixtures)
     expected = [reference(case) for case in fixtures]
     proc = subprocess.run(['node', '--import', 'tsx', str(HERE / 'probe.ts')], check=True,

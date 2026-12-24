@@ -4,7 +4,7 @@ export type PublicThreat = {
   organization_counts?: { total?: number };
 };
 
-type Target = { player_id?: string; id?: string };
+type Target = { player_id?: string; id?: string; town?: string };
 
 type PendingChoice = {
   type: string;
@@ -36,17 +36,28 @@ export function assess(opponents: PublicThreat[]) {
   const leader = [...threats.keys()].sort(compare).at(0);
   return {
     leader,
+    bestTarget(ids: string[]) {
+      return ids.slice().sort(compare)[0];
+    },
     maxProgress: threats.get(leader ?? "")?.progress ?? 0,
     hasOrganizations: opponents.some((player) => (player.organization_counts?.total ?? 0) > 0),
     bestDissolveTarget(targets: Target[]) {
       const [id] = targets.map((target) => target.player_id).sort(compare);
       return { id, progress: threats.get(id ?? "")?.progress ?? 0 };
     },
-    choiceIndex(choice: PendingChoice): number | number[] {
+    choiceIndex(choice: PendingChoice, liveTargets?: Target[]): number | number[] | null {
       if (choice.type === "target_choice") {
         const targets = choice.targets ?? [];
         const ids = targets.map((target) => target.player_id || target.id);
-        const ranked = ids.map((_, i) => i).sort((a, b) => compare(ids[a], ids[b]));
+        let ranked = ids.map((_, i) => i);
+        // A saved 國安部 menu can predate the discard check. Preserve the offered indices.
+        if (liveTargets) {
+          ranked = ranked.filter((i) =>
+            liveTargets.some((target) => target.player_id === ids[i] && target.town === targets[i].town),
+          );
+          if (!ranked.length) return null;
+        }
+        ranked.sort((a, b) => compare(ids[a], ids[b]));
         if (choice.multi_select) {
           return ranked.slice(0, choice.count ?? 0).sort((a, b) => a - b);
         }

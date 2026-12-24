@@ -31,7 +31,7 @@ pnpm dev
 
 **驗證**：在專案根目錄執行 `pnpm typecheck` 和 `pnpm test`。要分開檢查回放或房間相關行為，可執行 `pnpm test:replay` 或 `pnpm test:room`。
 
-**重寫完整性**：查看 [Python 與 TypeScript 對照報告](docs/records/typescript-parity/report.md)，了解受驗版本、已知規則差異、哪些工具仍需 Python，以及如何重跑對照與完整對局。
+**遊戲移植驗收**：Node.js 和本機 Worker 共用遊戲規則。從建房、重連到結算和重開的驗證、已修正的差異與重跑命令見[移植報告](docs/records/typescript-port/report.md)。[首次對照報告](docs/records/typescript-parity/report.md)保留修正前的結果。Docker、macOS App、MCP Server 和實體手把的使用方式不變。
 
 ```bash
 pnpm exec playwright install chromium  # 首次執行瀏覽器測試前

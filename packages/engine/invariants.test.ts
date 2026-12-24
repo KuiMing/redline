@@ -256,6 +256,166 @@ test("repeated projections recompute legal build towns without changing the save
   expect(snapshot(game)).toEqual(before);
 });
 
+test("a rail move between builds cannot redirect a stale town or index to a new town", () => {
+  let game = start();
+  const actor = game.players[0];
+  actor.faction_id = "taiwan_green";
+  actor.base = "臺北";
+  actor.organizations = { 臺北: 1, 桃園: 1 };
+  actor.moves_left = 5;
+  actor.hand = [card(game, "組織經驗乙")];
+  expect(play(game, 0).pending_choice).toBe(true);
+  const old = game.project("a").pending_choice;
+  const index = old.towns.findIndex((entry: { town: string }) => entry.town === "宜蘭");
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(apply(game, "a", { action: "move", from: "桃園", to: "新竹", mode: "rail" })).toEqual({ success: true });
+  game = reload(game);
+  const before = snapshot(game);
+  expect(apply(game, "a", { action: "build", town: "宜蘭" })).toEqual({ error: "請先完成目前的選擇" });
+  expect(apply(game, "a", { action: "resolve_choice", choice_id: old.choice_id, index }))
+    .toEqual({ error: "Stale pending choice" });
+  expect(snapshot(game)).toEqual(before);
+  expect(apply(game, "a", { action: "build", town: "苗栗" })).toMatchObject({ town: "苗栗", remaining_builds: 1 });
+  expect(game.players[0].organizations).toEqual({ 臺北: 1, 新竹: 1, 苗栗: 1 });
+});
+
+function sharedBoardWithOnePieceLeft() {
+  const game = start("all_cards");
+  const [actor, ally] = game.players;
+  actor.faction_id = "taiwan_green";
+  actor.base = "臺北";
+  actor.organizations = Object.fromEntries(game._towns_for_region_alias("taiwan").map((town) => [town, 1]));
+  actor.moves_left = 1;
+  ally.faction_id = "gender_revolution";
+  ally.base = "三亞";
+  ally.organizations = { 三亞: 1, 上海: 1 };
+  expect(actor.total_organizations()).toBe(21);
+  expect(game.current_event.name).toBe("紅軍權貴出逃");
+  return game;
+}
+
+const sharedRailMove = { action: "move", from: "上海", to: "杭州", mode: "rail" } as const;
+
+test("a shared rail move using the last piece ends 組織經驗丙 without counting as a build", () => {
+  let game = sharedBoardWithOnePieceLeft();
+  game.players[0].hand = [card(game, "組織經驗丙"), card(game, "組織經驗甲")];
+  expect(play(game, 0).pending_choice).toBe(true);
+  const before = game.project("a");
+  expect(before.pending_choice).toMatchObject({ choice_key: "card_build_organization", cancellable: false });
+  expect(before.pending_choice.towns).toContainEqual({ town: "杭州" });
+  expect(before.map.shared_access.上海).toEqual(["taiwan_green"]);
+  expect(before.map.legal_organization_moves.上海.rail).toContainEqual(
+    expect.objectContaining({ town: "杭州", cost: 1 }),
+  );
+  expect(game.project("b").pending_choice).toMatchObject({ choice_id: null, towns: [] });
+
+  game = reload(game);
+  const result = apply(game, "a", sharedRailMove);
+  expect(game.pending_choice).toBeNull();
+  expect(result).toMatchObject({
+    success: true, no_more_valid_towns: true, remaining_builds_unresolved: 1, remaining_builds: 0,
+  });
+  game = reload(game);
+  const [actor, ally] = game.players;
+  expect(actor.total_organizations()).toBe(22);
+  expect(actor.organizations.杭州).toBe(1);
+  expect(actor.moves_left).toBe(0);
+  expect(ally.organizations).toEqual({ 三亞: 1 });
+  expect(game._organization_occupancy_violations()).toEqual([]);
+  expect(game.turn_log.built_towns).toEqual([]);
+  expect(game.event_progress.player_progress).toMatchObject({ a: { count: 1 }, b: { count: 0 } });
+  for (const { id } of game.players) {
+    const view = game.project(id);
+    expect(view.pending_choice).toBeNull();
+    expect(view.map.towns.上海).toBeUndefined();
+    expect(view.map.towns.杭州).toEqual([{ player: "Actor", faction: "taiwan_green", count: 1 }]);
+    expect(view.map.shared_access.杭州).toEqual(["gender_revolution"]);
+    expect(view.players[0].organization_counts).toEqual({ total: 22, inside_wall: 1, outside_wall: 21 });
+    expect(view.players[0].hand_action_legality).toMatchObject([
+      id === "a" ? { playable: false, no_legal_build_town: true } : null,
+    ]);
+  }
+  expect(apply(game, "a", { action: "advance" }).success).toBe(true);
+  expect(game.current_player().id).toBe("b");
+  expect(actor.hand).toHaveLength(5); // Moving inside the wall does not trigger 本土社團.
+});
+
+test("an exhausted build still grants 思想家's moves and settles all queued build entitlements", () => {
+  let game = sharedBoardWithOnePieceLeft();
+  const actor = game.players[0];
+  actor.hand = [...game._take_static_purchase_cards("思想家"), card(game, "組織經驗乙")];
+  expect(play(game, 0).pending_choice).toBe(true);
+  expect(play(game, 0).pending_choice).toBe(true);
+  expect(game.project("a").pending_choice).toMatchObject({ source_name: "思想家", remaining_builds: 3 });
+  game = reload(game);
+  expect(apply(game, "a", sharedRailMove)).toMatchObject({
+    success: true, no_more_valid_towns: true, remaining_builds_unresolved: 3, remaining_builds: 0,
+  });
+  expect(game.players[0].moves_left).toBe(3);
+  expect(game.players[0].deck.discard_pile.map((c) => c.name)).toEqual(["組織經驗乙"]);
+  expect(game.pending_choice).toBeNull();
+  expect(game._queued_card_build_choices).toEqual([]);
+  expect(game._deferred_build_choice).toBeNull();
+  expect(apply(game, "a", { action: "advance" }).success).toBe(true);
+  expect(game.current_player().id).toBe("b");
+});
+
+test("after supply runs out the next spy uses the moved piece, not the old build index", () => {
+  let game = sharedBoardWithOnePieceLeft();
+  game.players[0].hand = [card(game, "組織經驗乙"), card(game, "內應間諜")];
+  game.players[2].organizations = { 北京: 1, 南京: 1, 溫州: 1 };
+  expect(play(game, 0).pending_choice).toBe(true);
+  const old = game.pending_choice!.choice_id;
+  expect(apply(game, "a", { action: "play_card", mode: "action", index: 0, target_player_id: "r" }))
+    .toMatchObject({ pending_choice: true });
+  expect(game._queued_card_build_choices[0].targets).toMatchObject([{ town: "南京" }]);
+  expect(apply(game, "a", sharedRailMove)).toMatchObject({ success: true, pending_choice: true });
+  game = reload(game);
+  const choice = game.project("a").pending_choice;
+  expect(choice).toMatchObject({ source_name: "內應間諜", interaction_kind: "dissolve_organization" });
+  expect(game.project("r").pending_choice).toMatchObject({ choice_id: null, targets: [] });
+  const before = snapshot(game);
+  expect(apply(game, "a", { action: "resolve_choice", choice_id: old, index: 0 }))
+    .toEqual({ error: "Stale pending choice" });
+  expect(snapshot(game)).toEqual(before);
+  const index = choice.targets.findIndex(({ town }: { town: string }) => town === "溫州");
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(answer(game, "a", index).success).toBe(true);
+  expect(game.players[2].organizations).toEqual({ 北京: 1, 南京: 1 });
+  expect(game.pending_choice).toBeNull();
+  expect(game._queued_card_build_choices).toEqual([]);
+  expect(apply(game, "a", { action: "advance" }).success).toBe(true);
+});
+
+test("a move exhausting the entire build queue releases 展現實力 exactly once", () => {
+  let game = start("all_cards");
+  const [actor, ally] = game.players;
+  ally.faction_id = "taiwan_blue";
+  ally.base = "臺北";
+  ally.organizations = { 臺北: 1, 上海: 1 };
+  actor.faction_id = "dian";
+  actor.base = "昆明";
+  actor.organizations = { 昆明: 1 };
+  const extras = game._card_build_town_choices(actor, { range: "ignore_distance" })
+    .filter(({ town }) => town !== "杭州")
+    .slice(0, 20);
+  for (const { town } of extras) actor.organizations[town] = 1;
+  actor.moves_left = 1;
+  actor.hand = ["組織經驗丙", "組織經驗乙", "組織經驗甲"].map((name) => card(game, name));
+  for (let i = 0; i < 3; i++) expect(play(game, 0).pending_choice).toBe(true);
+  expect(game._pending_show_strength_players).toEqual(["a"]);
+  expect(game.project("a").pending_choice.remaining_builds).toBe(4);
+  game = reload(game);
+  expect(apply(game, "a", sharedRailMove)).toMatchObject({ pending_choice: true, remaining_builds_unresolved: 4 });
+  expect(game.pending_choice!.choice_key).toBe("show_strength_reward");
+  expect(game._queued_card_build_choices).toEqual([]);
+  expect(answer(game, "a", 0).reward).toEqual({ propaganda: 3, money: 0 });
+  expect(game.players[0].resources.propaganda).toBe(3);
+  expect(game.pending_choice).toBeNull();
+  expect(apply(game, "a", { action: "advance" }).success).toBe(true);
+  expect(game.current_player().id).toBe("b");
+});
+
 test("the saved random stream and deck order reproduce a refill across a reshuffle", () => {
   const game = start();
   const actor = game.players[0];

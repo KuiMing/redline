@@ -879,6 +879,7 @@ export class CardPlayMixin {
       this.pending_choice = null;
       source_name = choice.source_name || choice_key;
       this.log(`${player.name} discarded ${chosen?.name ?? String(chosen)} via ${source_name}`);
+      choice.is_final_confirmation = true;
       return { success: true, discarded_card: chosen?.name ?? String(chosen), choice_key };
     }
     if (choice_key === "bait_exhaustion_target_discard") {
@@ -1258,25 +1259,17 @@ export class CardPlayMixin {
         );
         return restore_actor_choice("組織擁有者不同意", true);
       }
-      const current_owner = this._shared_origin_owner(actor, sacrifice_town);
-      if (current_owner !== player || sacrifice_town === (player?.base ?? null)) {
+      const next_context: Data = { ...flow_context, sacrifice_town, sacrifice_owner_player_id: player.id };
+      const sacrifice = this._confirmed_sacrifice(actor, next_context);
+      if (!sacrifice) {
         return restore_actor_choice("共用組織狀態已改變");
       }
-      targets = this._interactive_support_dissolve_targets_near_town(
-        actor,
-        sacrifice_town,
-        integer((flow_context.effect_payload ?? {}).range ?? 1),
-        this._target_players_for_interaction(actor, flow_context.target_player_id ?? null),
-        (flow_context.effect_payload ?? {}).target_region ?? null,
-        [player.id, sacrifice_town],
-      );
-      if (!present(targets)) {
+      if (!present(sacrifice.targets)) {
         return restore_actor_choice("已無合法目標");
       }
       this.log(
         `${player.name} agreed that ${actor.name} may dissolve the organization at ${sacrifice_town} for 派遣間諜`,
       );
-      const next_context: Data = { ...flow_context, sacrifice_town, sacrifice_owner_player_id: player.id };
       const max_steps = integer((flow_context.effect_payload ?? {}).range ?? 1);
       this._set_pending_support_flow_choice(
         actor,
@@ -1285,7 +1278,7 @@ export class CardPlayMixin {
         `派遣間諜：選擇 ${sacrifice_town} ${max_steps} 格內的 1 個敵方組織瓦解。`,
         {
           source_name: "派遣間諜",
-          targets: targets,
+          targets: sacrifice.targets,
           context: next_context,
           ...this._dissolve_cancel_kwargs(next_context),
         },
@@ -1956,6 +1949,24 @@ export class CardPlayMixin {
     return { success: true, dissolved: applied, target_count: size(applied) };
   }
 
+  _confirmed_sacrifice(this: Game, player: Player, context: Data) {
+    const town = context.sacrifice_town;
+    const owner = this._shared_origin_owner(player, town);
+    if (owner == null || owner.id !== (context.sacrifice_owner_player_id ?? player.id) || town === owner.base) {
+      return null;
+    }
+    const payload = context.effect_payload ?? {};
+    const targets = this._interactive_support_dissolve_targets_near_town(
+      player,
+      town,
+      integer(payload.range ?? 1),
+      this._target_players_for_interaction(player, context.target_player_id ?? null),
+      payload.target_region ?? null,
+      [owner.id, town],
+    );
+    return { owner, town, targets };
+  }
+
   _refresh_support_flow_choice_after_stale_result(this: Game, player: Player, choice: Data): boolean {
     let towns, targets, payload;
 
@@ -1963,6 +1974,8 @@ export class CardPlayMixin {
     const effect_type = context.effect_type ?? null;
     const step = choice.step ?? null;
     const refreshed = { ...choice };
+    // A refreshed list can put a different player or town at the same index.
+    delete refreshed.choice_id;
     if (step === "town") {
       const near_only = effect_type === "interactive_build_near_inner";
       towns = this._interactive_support_build_towns(player, near_only);
@@ -1980,7 +1993,7 @@ export class CardPlayMixin {
         this._target_players_for_interaction(player, context.target_player_id ?? null),
         (context.effect_payload ?? {}).target_region ?? null,
         present(context.include_shared_source ?? false),
-      );
+      ).filter((entry) => !contains(context.declined_shared_origin_towns ?? [], entry.town));
       refreshed.towns = towns;
       if (present(towns)) {
         this.pending_choice = refreshed;
@@ -1991,14 +2004,8 @@ export class CardPlayMixin {
     if (step !== "target") {
       return false;
     }
-    if (effect_type === "interactive_dissolve_self_and_enemy" && present(context.sacrifice_town ?? null)) {
-      targets = this._interactive_support_dissolve_targets_near_town(
-        player,
-        context.sacrifice_town ?? null,
-        integer((context.effect_payload ?? {}).range ?? 1),
-        this._target_players_for_interaction(player, context.target_player_id ?? null),
-        (context.effect_payload ?? {}).target_region ?? null,
-      );
+    if (effect_type === "interactive_dissolve_self_and_enemy") {
+      targets = this._confirmed_sacrifice(player, context)?.targets ?? [];
     } else if (effect_type === "interactive_dissolve_and_build") {
       payload = context.effect_payload ?? {};
       targets = listOf(
@@ -2068,6 +2075,11 @@ export class CardPlayMixin {
         return { ...response, pending_choice: true, retryable: true };
       }
       context = isRecord(choice.context ?? null) ? (choice.context ?? null) : {};
+      if (context.effect_type === "interactive_dissolve_self_and_enemy") {
+        // No replacement: keep the original choice cancellable instead of committing a failed play.
+        this.pending_choice = choice;
+        return response;
+      }
       if ((context.effect_type ?? null) === "interactive_dissolve_many_near") {
         const accumulated_picks = listOf(context.accumulated_dissolve_picks ?? []);
         still_valid_picks = this._still_valid_accumulated_dissolve_picks(player, context, accumulated_picks);
@@ -2335,6 +2347,12 @@ export class CardPlayMixin {
     return { pending_choice: true, ...result };
   }
 
+  _sacrifice_opponents(this: Game, player: Player, opponents: Player[], reserved: number) {
+    // Before play, the card itself is still in hand but cannot pay for a shield.
+    if (player.hand.length > reserved) return opponents;
+    return opponents.filter((other) => !this._requires_dissolve_discard(player, other));
+  }
+
   _support_interaction_targets(
     this: Game,
     player: Player,
@@ -2357,10 +2375,11 @@ export class CardPlayMixin {
       );
     }
     if (effect_type === "interactive_dissolve_self_and_enemy") {
+      const opponents = this._target_players_for_interaction(player);
       return this._interactive_support_sacrifice_towns(
         player,
         integer(payload.range ?? 1),
-        undefined,
+        this._sacrifice_opponents(player, opponents, pre_reserved_shield_discards),
         payload.target_region ?? null,
         true,
       );
@@ -2494,8 +2513,6 @@ export class CardPlayMixin {
 
   _resolve_support_interaction_result(this: Game, player: Player, result: any, choice: Data) {
     let town: string,
-      sacrifice_town,
-      sacrifice_owner,
       next_context,
       max_steps,
       payload,
@@ -2535,9 +2552,9 @@ export class CardPlayMixin {
       return { success: true, town };
     }
     if (effect_type === "interactive_dissolve_self_and_enemy" && (choice.step ?? null) === "sacrifice_town") {
-      sacrifice_town = result.town ?? null;
+      const sacrifice_town = result.town ?? null;
       const include_shared_source = present(context.include_shared_source ?? false);
-      sacrifice_owner =
+      const sacrifice_owner =
         present(sacrifice_town) && present(include_shared_source)
           ? this._shared_origin_owner(player, sacrifice_town)
           : contains(player.organizations, sacrifice_town)
@@ -2615,35 +2632,16 @@ export class CardPlayMixin {
       if (target_player == null || !present(town)) {
         return { error: "Invalid dissolve target" };
       }
+      let sacrifice;
       if (effect_type === "interactive_dissolve_self_and_enemy") {
-        sacrifice_town = context.sacrifice_town ?? null;
-        if (!present(sacrifice_town)) {
+        if (!present(context.sacrifice_town)) {
           return { error: "Missing sacrificed organization" };
         }
-        const sacrifice_owner_player_id = context.sacrifice_owner_player_id ?? null;
-        sacrifice_owner =
-          sacrifice_owner_player_id != null
-            ? (listOf(this.players).find((p) => (p?.id ?? null) === sacrifice_owner_player_id) ?? null)
-            : player;
-        if (
-          sacrifice_owner == null ||
-          lookup(sacrifice_owner.organizations, sacrifice_town, 0) <= 0 ||
-          sacrifice_town === (sacrifice_owner?.base ?? null)
-        ) {
+        sacrifice = this._confirmed_sacrifice(player, context);
+        if (!sacrifice) {
           return { error: "Sacrificed organization is no longer valid" };
         }
-        current_targets = this._interactive_support_dissolve_targets_near_town(
-          player,
-          sacrifice_town,
-          max_steps,
-          target_players,
-          target_region,
-        );
-        if (
-          !listOf(current_targets).some(
-            (entry) => (entry.player_id ?? null) === target_player_id && (entry.town ?? null) === town,
-          )
-        ) {
+        if (!sacrifice.targets.some((entry) => entry.player_id === target_player_id && entry.town === town)) {
           return { error: "Target organization is not within range of sacrificed organization" };
         }
       } else {
@@ -2778,7 +2776,8 @@ export class CardPlayMixin {
         return dissolve_result;
       }
       choice.is_final_confirmation = true;
-      if (effect_type === "interactive_dissolve_self_and_enemy") {
+      if (sacrifice) {
+        const { owner: sacrifice_owner, town: sacrifice_town } = sacrifice;
         sacrifice_owner.organizations[sacrifice_town] -= 1;
         if (sacrifice_owner.organizations[sacrifice_town] <= 0) {
           delete sacrifice_owner.organizations[sacrifice_town];
@@ -3032,7 +3031,7 @@ export class CardPlayMixin {
     reaction_context: any = null,
     skip_reaction_resolution = false,
   ) {
-    let red_kwargs, red, support_response, spy_result;
+    let red, support_response, spy_result;
     const player = choice.acting_player ?? null;
     const played_card = choice.played_card ?? null;
     const card_name = choice.played_card_name ?? null;
@@ -3040,18 +3039,26 @@ export class CardPlayMixin {
     const action_context = { ...(choice.action_context ?? {}) };
     const red_army_action_name = action_context.red_army_action_name ?? null;
     if (present(red_army_action_name)) {
+      const red_kwargs = action_context.red_army_action_kwargs ?? {};
       if (reaction_context != null) {
         if (!present(skip_reaction_resolution)) {
           this._resolve_reaction_context(reaction_context);
         }
-        red_kwargs = { ...(action_context.red_army_action_kwargs ?? {}) };
         this._mark_red_army_action_used(red_army_action_name, red_kwargs.target_player_id ?? null);
         this.log(`${player.name}'s ${red_army_action_name} was canceled by reaction`);
         return { success: true, canceled: true };
       }
-      red_kwargs = { ...(action_context.red_army_action_kwargs ?? {}) };
-      red_kwargs._skip_reaction_prompt = true;
-      return this._activated_faction_action(player, red_army_action_name, { ...red_kwargs });
+      const result = this._activated_faction_action(player, red_army_action_name, {
+        ...red_kwargs,
+        _skip_reaction_prompt: true,
+      });
+      // A counter can spend the last card needed for 盟旗學校. Keep the declaration and reactions committed.
+      if (red_army_action_name === "國安部" && result.reason === "no_dissolve_target") {
+        this._mark_red_army_action_used(red_army_action_name, red_kwargs.target_player_id ?? null);
+        this.log(`${player.name} 的國安部在反應結算後已無合法目標，略過瓦解`);
+        return { success: true, skipped: true };
+      }
+      return result;
     }
     if (present(action_context.is_red_support_card ?? null)) {
       if (reaction_context != null) {
@@ -3523,6 +3530,24 @@ export class CardPlayMixin {
     );
   }
 
+  _ranged_card_error(this: Game, player: Player, card: Card, target: Player | null) {
+    const { range_limit: range, target_region: region } = this._event_card_range_context(player, card);
+    if (["武裝者", "武裝小隊", "武裝集團"].includes(card.name)) {
+      if (!target || target === player) return "武裝卡必須指定其他玩家";
+      if (!this._player_has_org_within_steps_of_player(player, target, range, region)) {
+        return "Target player has no organization within range";
+      }
+      return target.hand.length ? null : "Target player has no hand cards";
+    }
+    const opponents = target ? [target] : this._target_players_for_interaction(player);
+    const options = card.name === "派遣間諜"
+      ? this._interactive_support_sacrifice_towns(
+          player, range, this._sacrifice_opponents(player, opponents, 1), region, true,
+        )
+      : this._interactive_support_dissolve_targets(player, false, range, opponents, region, true, 1);
+    return present(options) ? null : "No target organization within range";
+  }
+
   play_card(
     this: Game,
     index: any,
@@ -3536,8 +3561,6 @@ export class CardPlayMixin {
       other_player_ids: string[],
       selected_ids,
       range_context,
-      target_players,
-      valid,
       key,
       value,
       purchase_cost,
@@ -3642,67 +3665,14 @@ export class CardPlayMixin {
         return { error: "走漏風聲必須指定其他玩家" };
       }
     }
-    if (mode === "action" && ["武裝者", "武裝小隊", "武裝集團"].includes(pending_card_name)) {
-      target =
-        target_player_id != null
-          ? (listOf(this.players).find((p) => (p?.id ?? null) === target_player_id) ?? null)
-          : null;
-      if (target == null || target === player) {
-        return { error: "武裝卡必須指定其他玩家" };
-      }
-      range_context = this._event_card_range_context(player, pending_card);
-      if (
-        !present(
-          this._player_has_org_within_steps_of_player(
-            player,
-            target,
-            range_context.range_limit,
-            range_context.target_region,
-          ),
-        )
-      ) {
-        return { error: "Target player has no organization within range" };
-      }
-      if (!present(target?.hand ?? null)) {
-        return { error: "Target player has no hand cards" };
-      }
-    }
-    if (mode === "action" && ["派遣間諜", "內應間諜"].includes(pending_card_name)) {
-      target =
-        target_player_id != null
-          ? (listOf(this.players).find((p) => (p?.id ?? null) === target_player_id) ?? null)
-          : null;
-      if (target_player_id != null && (target == null || target === player)) {
+    if (mode === "action" && ["武裝者", "武裝小隊", "武裝集團", "派遣間諜", "內應間諜"].includes(pending_card_name)) {
+      target = this.players.find(p => p.id === target_player_id) ?? null;
+      if (["派遣間諜", "內應間諜"].includes(pending_card_name) &&
+          target_player_id != null && (!target || target === player)) {
         return { error: "間諜卡必須指定其他玩家" };
       }
-      target_players = target != null ? [target] : this._target_players_for_interaction(player);
-      range_context = this._event_card_range_context(player, pending_card);
-      if (pending_card_name === "派遣間諜") {
-        valid = present(
-          this._interactive_support_sacrifice_towns(
-            player,
-            range_context.range_limit,
-            target_players,
-            range_context.target_region,
-            true,
-          ),
-        );
-      } else {
-        valid = present(
-          this._interactive_support_dissolve_targets(
-            player,
-            undefined,
-            range_context.range_limit,
-            target_players,
-            range_context.target_region,
-            true,
-            1,
-          ),
-        );
-      }
-      if (!present(valid)) {
-        return { error: "No target organization within range" };
-      }
+      const error = this._ranged_card_error(player, pending_card, target);
+      if (error) return { error };
     }
     if (
       present(queueing_map_card) &&
@@ -4062,7 +4032,7 @@ export class CardPlayMixin {
     ) {
       return this._pending_board_action_error();
     }
-    const towns = choice.towns ?? [];
+    const towns = this._live_pending_town_choices(player, choice) ?? choice.towns ?? [];
     for ([index, entry] of indexed(towns)) {
       if (((entry ?? {}).town ?? null) === town) {
         return this.resolve_pending_choice(player.id, index);

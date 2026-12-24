@@ -222,6 +222,28 @@ it("uses the first protocol and keeps same-seat browser, map and MCP connections
   await Promise.all(disconnected);
 });
 
+it("isolates a failed broadcast and keeps the replacement socket live", async () => {
+  const { ws, connect } = await setup();
+  const closed = vi.fn();
+  connect.mockImplementation((_game, _seat, token) => ({ message: vi.fn(), close: () => closed(token) }));
+  const old = new WebSocket(ws, "old");
+  await once(old, "open");
+  const live = new WebSocket(ws, "replacement");
+  await once(live, "open");
+  const failure = once(old, "close");
+  const view = message(live);
+  const send = vi.spyOn(WebSocket.prototype, "send").mockImplementationOnce(() => { throw new Error("disconnected"); });
+  try {
+    for (const [, , , publish] of connect.mock.calls) publish({ revision: 1 });
+  } finally {
+    send.mockRestore();
+  }
+  expect((await failure)[0]).toBe(1011);
+  expect(await view).toEqual({ revision: 1 });
+  await vi.waitFor(() => expect(closed.mock.calls).toEqual([["old"]]));
+  live.close();
+});
+
 it("rejects invalid socket paths and never forwards private data on failed or missing authentication", async () => {
   const { ws, connect } = await setup();
   for (const suffix of ["/extra", "%2Fhidden", "x".repeat(129)]) {

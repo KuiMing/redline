@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseAction } from "../protocol/index.ts";
 import { candidates } from "./index.ts";
 
 // Relevant fields from Python's default catalogs. Expected orders come from policy.step
@@ -212,6 +213,51 @@ describe("Red Army decisions", () => {
     expect(candidates(bases, "hk", factions, cards)).toEqual([
       { action: "set_base", label: "臺北", town: "臺北" },
     ]);
+  });
+
+  it("keeps original 國安部 indices in a restored offer and cancels only if permitted", () => {
+    const targets = [
+      { player_id: "c", town: "天津" },
+      { player_id: "b", town: "承德" },
+      { player_id: "b", town: "石家莊" },
+    ];
+    const pending_choice = {
+      type: "target_choice",
+      choice_key: "red_army_state_security_target",
+      player_id: "red",
+      choice_id: "old",
+      cancellable: true,
+      targets,
+    };
+    const restored = { ...view, pending_choice };
+    expect(rank({ ...restored, red_army_state_security_targets: [{ ...targets[2] }] })).toEqual([
+      { action: "resolve_choice", choice_id: "old", index: 2 },
+    ]);
+    expect(rank(restored)).toEqual([{ action: "cancel_choice", choice_id: "old" }]);
+    expect(rank({ ...view, pending_choice: { ...pending_choice, cancellable: false } })).toEqual([]);
+  });
+
+  it("does not guess a missing choice ID or fall through to an ordinary turn", () => {
+    const choice = { player_id: "red", type: "reaction_choice", options: ["不取消", "取消"] };
+    for (const pending_choice of [choice, { ...choice, choice_id: null }, { ...choice, choice_id: "" }]) {
+      expect(rank({ ...view, pending_choice })).toEqual([]);
+    }
+    expect(parseAction({ action: "resolve_choice", choice_id: null, index: 0 })).toBeNull();
+    expect(parseAction({ action: "resolve_choice", index: 0 })).toBeNull();
+  });
+
+  it("submits a concrete label and town, not a set_base options list", () => {
+    const resolved = { 北京: ["北京"] };
+    const commands = rank({
+      ...view,
+      game_phase: "base_selection",
+      players: [{ ...red, base: null }],
+      pending_base_choices: { red: { resolved } },
+    });
+    expect(commands).toStrictEqual([{ action: "set_base", label: "北京", town: "北京" }]);
+    expect(parseAction(commands[0])).toEqual(commands[0]);
+    expect(parseAction({ action: "set_base" })).toBeNull();
+    expect(parseAction({ action: "set_base", options: [{ label: "北京", town: "北京" }] })).toBeNull();
   });
 
   it("waits for others, stops after victory, and advances only the event phase", () => {

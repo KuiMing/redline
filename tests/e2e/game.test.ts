@@ -12,9 +12,12 @@ import {
   seat,
   settle,
   startGame,
+  startGameFromPages,
+  strategicMap,
   view,
 } from "./game.ts";
 import { launchBrowser, openPage, recordScenario, runtime, screenshot, startServer } from "./local.ts";
+import { settleByPointer } from "./pointer-choices.ts";
 
 let server: Awaited<ReturnType<typeof startServer>>;
 beforeAll(async () => {
@@ -137,9 +140,12 @@ describe("unmodified browser client", () => {
   test("reserves Beijing for the AI before a liberal player confirms", async () => {
     const page = await createRoom(true);
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
-      .map(entry => new URL(entry.name)).filter(url => url.search === "?v=player-progress-1").map(url => url.pathname));
-    expect(scripts).toEqual(expect.arrayContaining(["/static/app.js", "/static/hotseat_core.js", "/static/controller_ui.js"]));
-    if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js");
+      .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
+    expect(scripts).toEqual(expect.arrayContaining([
+      "/static/app.js?v=game-port-2", "/static/hotseat_core.js?v=player-progress-1",
+      "/static/controller_ui.js?v=game-port-2",
+    ]));
+    if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=player-progress-1");
     await liberalBase(page);
     await page.click("#startGameBtn:enabled");
     for (const reload of [false, true]) {
@@ -225,11 +231,12 @@ describe("unmodified browser client", () => {
     expect(await guest.isEnabled("#advanceStepBtn")).toBe(false);
   }, 45_000);
 
-  test("two players play, reload, hand off and finish all 20 rounds", async () => {
+  test("two players play, reload, hand off and finish all 20 rounds, then restart via the UI", async () => {
     const game = await startGame(browser, server.url, 2, "sample_53");
     const [red, guest] = game.pages;
+    const firstRoom = await red.evaluate(() => window.RedlineSession.current().gameId);
     const id = await seat(guest);
-    const initial = await settle(game);
+    const initial = await settleByPointer(game);
     expect(initial.current_player).toBe("P2");
     expect(initial.turn).toBe(1);
     await dismissAnnouncements(guest);
@@ -249,54 +256,122 @@ describe("unmodified browser client", () => {
     await guest.locator("#hand .hand-card").first().waitFor();
     expect(await seat(guest)).toBe(id);
     expect((await view(guest)).players.find((p) => p.id === id)).toEqual(played);
-    await settle(game);
+    await settleByPointer(game);
     await dismissAnnouncements(guest);
     await screenshot(guest, "02-resumed");
     await act(game.pages, guest, () => guest.locator("#advanceStepBtn").click());
-    const handedOff = await settle(game);
+    const handedOff = await settleByPointer(game);
     expect(handedOff.current_player).toBe("P1");
     await dismissAnnouncements(red);
     await red.locator('[data-view="command"]').click();
+    const ability = red.locator("#turnActionButtons #redArmyAbilityBtn:has(+ #advanceStepBtn)");
+    expect(await red.locator("#redArmyAbilityBtn").count()).toBe(1);
+    expect(await ability.isVisible()).toBe(true);
     await screenshot(red, "03-red-turn");
     await act(game.pages, red, () => red.locator('#hand [data-card-mode="resource"]').first().click());
-    await settle(game);
+    await settleByPointer(game);
+    await dismissAnnouncements(red);
     await act(game.pages, red, () => red.locator("#advanceStepBtn").click());
 
     // Passive survival strategy: spend one card when available, then pass. Only the
     // owner of a pending choice can answer it, including during round settlement.
     for (let turn = 2; turn <= 20; turn++) {
       for (const actor of [guest, red]) {
-        const state = await settle(game);
+        const state = await settleByPointer(game);
         const current = state.players.find((p) => p.name === state.current_player)!;
         expect(state.turn).toBe(turn);
         expect(current.id).toBe(await seat(actor));
         expect(state.turn_phase).toBe("action");
+        await dismissAnnouncements(actor);
         if (current.hand.length) {
-          await act(game.pages, actor, () => dispatch(actor, "play_card", { index: 0, mode: "resource" }));
-          await settle(game);
+          if (!(await actor.locator("#commandView").isVisible())) await actor.locator('[data-view="command"]').click();
+          await act(game.pages, actor, () => actor.locator('#hand [data-card-mode="resource"]').first().click());
+          await settleByPointer(game);
+          await dismissAnnouncements(actor);
         }
-        await act(game.pages, actor, () => dispatch(actor, "advance"));
+        await act(game.pages, actor, () => actor.locator("#advanceStepBtn").click());
       }
     }
-    await settle(game);
+    await settleByPointer(game);
     for (const page of game.pages) {
-      expect(await view(page)).toMatchObject({ game_phase: "finished", winner: "red_army" });
+      const final = await view(page);
+      expect(final).toMatchObject({ game_phase: "finished", winner: "red_army", pending_choice: null });
       await page.locator("#victoryModal").waitFor();
       await dismissAnnouncements(page);
       expect(await page.locator("#victoryTitle").innerText()).toContain("P1 獲勝");
       const winner = page.locator("#victorySummary .winner-row");
-      await winner.click({ trial: true });
+      await winner.click();
       expect(await winner.locator(".victory-player-name").innerText()).toContain("P1");
       await page.locator("#victoryEndingArt").evaluate(async (image) => {
         if (!(image instanceof HTMLImageElement) || !image.src) throw new Error("Missing victory art");
         await image.decode();
       });
       await screenshot(page, page === red ? "04-victory" : "05-guest-victory");
-      // A minimized peer notice can overlap the lower-left button. Test keyboard activation as well.
-      await page.locator("#victoryMinimizeBtn").press("Enter");
+      const actions = page.locator("#victoryModal .era-achievement-actions");
+      const restart = actions.locator("#victoryMinimizeBtn + #victoryRestartBtn");
+      expect(await actions.evaluate(el => getComputedStyle(el).display)).toBe("flex");
+      expect(await restart.innerText()).toBe("重新開始");
+      expect(await restart.getAttribute("href")).toBe("/new-game");
+      expect(await restart.evaluate(el => getComputedStyle(el).textDecorationLine)).toBe("none");
+      const review = actions.getByRole("button", { name: "檢視最終盤面" });
+      if (page === red) await review.click();
+      else await review.press("Enter");
       await page.locator("#victoryModal").waitFor({ state: "hidden" });
       await page.locator("#victoryBadge").waitFor();
+      await dismissAnnouncements(page);
+      await page.locator('[data-view="map"]').click();
+      const frame = await strategicMap(page);
+      await frame.waitForFunction(r => window.lastGameState?.revision === r, final.revision);
+      expect(await frame.evaluate(() => window.lastGameState.map)).toEqual(final.map);
+      expect(await page.locator("#advanceStepBtn").isVisible()).toBe(false);
+      if (page === red) await screenshot(page, "06-final-board");
+      await page.keyboard.press("y");
+      await page.locator("#victoryArtViewerImage").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#victoryArtViewer").waitFor({ state: "hidden" });
+      await page.locator("#victoryBadge").click();
+      await page.locator("#victoryModal").waitFor();
+      const [navigation] = await Promise.all([
+        page.waitForResponse(`${server.url}/new-game`),
+        page === red ? restart.click() : restart.press("Enter"),
+      ]);
+      expect(navigation.status()).toBe(303);
+      await page.locator("#sfCreateHuman").waitFor();
+      expect(await seat(page)).toBeFalsy();
+      expect(await page.evaluate(() => window.RedlineSession.current().gameId)).toBeFalsy();
+      const stale = page.locator("#hand .hand-card, #victoryModal:visible, #victoryBadge:visible, #choiceModal:visible");
+      expect(await stale.count()).toBe(0);
     }
+
+    const next = await startGameFromPages(game.pages, "sample_53");
+    const nextRoom = await red.evaluate(() => window.RedlineSession.current().gameId);
+    expect(nextRoom).not.toBe(firstRoom);
+    await settleByPointer(next);
+    for (const [player, page] of next.players) {
+      expect(game.players.has(player)).toBe(false);
+      expect(await page.evaluate(() => window.RedlineSession.current().gameId)).toBe(nextRoom);
+      const state = await view(page);
+      expect(state).toMatchObject({ turn: 1, current_player: "P2", winner: null, co_winners: [], pending_choice: null });
+      const hand = state.players.find(p => p.id === player)!.hand;
+      expect(hand).toHaveLength(5);
+      const displayed = await page.locator("#hand .hand-card").evaluateAll(cards =>
+        cards.map(card => card.getAttribute("data-card-name")),
+      );
+      expect(displayed).toEqual(hand);
+      expect(await page.locator("#advanceStepBtn").isEnabled()).toBe(page === guest);
+    }
+    await dismissAnnouncements(guest);
+    await act(next.pages, guest, () => guest.locator("#advanceStepBtn").click());
+    await settleByPointer(next);
+    await dismissAnnouncements(red);
+    const redId = await seat(red);
+    for (const page of next.pages) {
+      expect(await view(page)).toMatchObject({
+        turn: 1, current_player: "P1", current_player_id: redId, winner: null, pending_choice: null,
+      });
+      expect(await page.locator("#advanceStepBtn").isEnabled()).toBe(page === red);
+    }
+    await screenshot(red, "07-restarted-handoff");
   }, 150_000);
 
   test.each([3, 4])(

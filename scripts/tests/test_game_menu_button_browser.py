@@ -26,6 +26,7 @@ from test_propagandist_joycon_browser import (  # noqa: F401  (app_url／browser
 KEYS = {"A": (0, 0x08), "B": (0, 0x04), "Y": (0, 0x01), "SL": (0, 0x20), "SR": (0, 0x10), "R": (0, 0x40)}
 SIX_TABS = ["指揮中心", "戰略地圖", "戰況紀錄", "我的陣營", "事件卡"]
 IMAGE_PATH = "/static/help/joycon-function-table.jpg"
+LEAFLET_DIR = Path(__file__).resolve().parents[2] / "apps/worker/dist/public/leaflet"
 LEFT_ID = "L24801-0a1b2c3d"
 # 實頁截圖（UI 證據）；預設寫到系統暫存目錄。
 SHOT_DIR = Path(os.environ.get("REDLINE_SHOT_DIR", "/tmp"))
@@ -53,6 +54,10 @@ def press(page, name, hold=0.12, after=0.45):
 def open_game(browser, app_url, bridge=MOCK_BRIDGE, with_pad=True, extra_init=None):
     for _ in range(6):
         ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+        # SL 聚焦選單需要真實地圖；已有 Worker bundle 時，從本機載入同版 Leaflet。
+        if LEAFLET_DIR.is_dir():
+            ctx.route("https://unpkg.com/leaflet@1.9.4/dist/leaflet.{js,css}",
+                      lambda route: route.fulfill(path=LEAFLET_DIR / route.request.url.rsplit("/", 1)[-1]))
         ctx.add_init_script(bridge if with_pad else "window.__noPad = true;")
         for script in extra_init or []:
             ctx.add_init_script(script)
@@ -64,8 +69,8 @@ def open_game(browser, app_url, bridge=MOCK_BRIDGE, with_pad=True, extra_init=No
         page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
         if with_pad:
             page.wait_for_function("window.RedlineController.getState().status === 'connected'")
-        time.sleep(0.8)
         if page.evaluate("window.lastGameState.pending_choice") is None:
+            page.locator("#commandView.active #hand .card").first.wait_for()
             return page
         ctx.close()
     raise AssertionError("could not get a test game without an unrelated pending choice")
@@ -95,6 +100,12 @@ def menu_open(page):
 
 def help_modal_open(page):
     return shown(page, "joyconHelpModal")
+
+
+def wait_for_help_image(page):
+    page.wait_for_function("document.getElementById('joyconHelpImage').complete && document.getElementById('joyconHelpImage').naturalWidth > 0")
+    # decoding="async"：取得圖片尺寸時，瀏覽器可能還沒解碼出可供截圖的內容。
+    page.locator("#joyconHelpImage").evaluate("image => image.decode()")
 
 
 def menu_button_focused(page):
@@ -255,7 +266,7 @@ def test_joycon_function_menu_item_opens_help_image_and_b_returns(browser, app_u
         assert not menu_open(page)
         settle(page, "desktop")
         assert pad(page)["scope"] == "joyconHelpModal"
-        page.wait_for_function("document.getElementById('joyconHelpImage').complete && document.getElementById('joyconHelpImage').naturalWidth > 0")
+        wait_for_help_image(page)
         img = page.evaluate("""() => { const i = document.getElementById('joyconHelpImage'); const r = i.getBoundingClientRect();
           return { src: new URL(i.currentSrc || i.src).pathname, nw: i.naturalWidth, nh: i.naturalHeight, w: r.width, h: r.height,
                    alt: i.alt }; }""")
@@ -332,7 +343,7 @@ def test_small_viewport_image_is_scrollable_not_cropped(browser, app_url):
         dismiss_modals_by_click(page)
         page.set_viewport_size({"width": 480, "height": 360})
         page.evaluate("openJoyconHelp()")
-        page.wait_for_function("document.getElementById('joyconHelpImage').complete && document.getElementById('joyconHelpImage').naturalWidth > 0")
+        wait_for_help_image(page)
         m = page.evaluate("""() => { const s = document.getElementById('joyconHelpScroll'); const i = document.getElementById('joyconHelpImage');
           const r = i.getBoundingClientRect();
           return { sw: s.scrollWidth, cw: s.clientWidth, sh: s.scrollHeight, ch: s.clientHeight, w: r.width, h: r.height,

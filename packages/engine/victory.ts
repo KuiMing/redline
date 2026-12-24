@@ -38,21 +38,11 @@ export class VictoryEngine {
     return new Set(listOf(lookup(towns_by_ruler, ruler, [])));
   }
 
-  evaluate(game: Game): [boolean, string | null] {
-    let win, winner;
+  evaluate(game: Game): Player | null {
     for (const player of game.players) {
-      [win, winner] = this._check_player_conditions(player, game);
-      if (present(win)) {
-        return [true, winner];
-      }
+      if (this._check_player_conditions(player, game)[0]) return player;
     }
-    if (game.turn > 20) {
-      const red_player = listOf(game.players).find((p) => p.faction_id === "red_army") ?? null;
-      if (present(red_player)) {
-        return [true, "red_army"];
-      }
-    }
-    return [false, null];
+    return game.turn > 20 ? game.players.find((p) => p.faction_id === "red_army") ?? null : null;
   }
 
   _check_player_conditions(player: Player, game: Game): [boolean, string | null] {
@@ -121,9 +111,8 @@ export class VictoryEngine {
     return best;
   }
 
-  co_winners(game: Game, winner_name: any) {
-    const winner_player = listOf(game.players).find((p) => p.name === winner_name) ?? null;
-    if (winner_player == null || (winner_player?.faction_id ?? null) === "red_army") {
+  co_winners(game: Game, winner_player: Player) {
+    if (winner_player.faction_id === "red_army") {
       return [];
     }
     const threshold = 2.0 / 3.0 - 1e-9;

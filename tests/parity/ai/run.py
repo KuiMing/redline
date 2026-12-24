@@ -252,8 +252,14 @@ def row(key, condition, expected, actual, *, action, source, entry, fix=None):
         evidence += "; " + first_diff(expected, actual, "result")
         if fix:
             evidence += "; " + fix
+    # For reviewed departures check the full dispatch, not just its human-readable label.
+    def display(value):
+        if "--port" in sys.argv[2:] and key in {"base-select", "missing-choice-id", "run-blocked"}:
+            return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return summary(value)
+
     return {"id": "ai/" + key, "condition": condition, "action": action, "source": source, "entry": entry,
-            "expected": summary(expected), "actual": summary(actual), "status": status, "evidence": evidence}
+            "expected": display(expected), "actual": display(actual), "status": status, "evidence": evidence}
 
 
 def audit():

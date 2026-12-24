@@ -1,4 +1,4 @@
-"""uv run --frozen python tests/parity/effects/run.py /path/to/python-baseline"""
+"""uv run --frozen python tests/parity/effects/run.py /path/to/python-baseline [--port]"""
 
 import json
 import subprocess
@@ -6,17 +6,6 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
-
-sys.dont_write_bytecode = True
-from cases import NEAR, NEUTRAL, RED, actions, factions, supports
-
-baseline = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(baseline))
-from server import game as engine
-from server.cards import Card
-
-if Path(engine.__file__).resolve() != baseline / 'server/game.py':
-    raise RuntimeError('Wrong Python engine')
 
 
 # Both sides construct the same neutral game, then install explicit physical zones.
@@ -265,17 +254,26 @@ METHODS = {'activate': '_activated_faction_action', 'setup': '_apply_setup_abili
 
 def documented_change(trace, runs, name):
     # Classify only when this precise change explains the entire trace on both paths.
+    if runs.keys() != {'live', 'restore'}:
+        return False
     trace = deepcopy(trace)
-    if trace[0]['supply'].get(name) == 0 and trace[1]['supply'][name] == 2:
+    initial, played = trace[:2]
+    if diff(initial['supply'].get(name), 0) is None and (played['result'] or {}).get('success') is True:
         for step in trace[1:]:
-            if step['supply'][name] != 2:
+            if diff(step['supply'].get(name), 2):
                 return False
             step['supply'][name] = 1
-    elif (trace[1]['result'] or {}).get('no_legal_target'):
-        for seat in trace[1]['seats'].values():
+    elif len(trace) == 2 and 'support' in initial:
+        # A rejected play leaves the initial state intact. Only the original adds this one log per seat.
+        rejected = dict(initial, result={'error': 'No legal target for interactive support card',
+                                         'no_legal_target': True, 'card_name': name})
+        del rejected['support']  # Only observed before play.
+        for seat in played['seats'].values():
             if seat['logs'] != [f'[Turn 1] A could not play {name}: no legal target']:
                 return False
             seat['logs'] = []
+        if diff(rejected, played):
+            return False
     else:
         return False
     return all(diff(trace, run) is None for run in runs.values())
@@ -333,15 +331,28 @@ def row(case_id, group, name, condition, spec, trace, runs):
 def main():
     catalog = new_game('ab')
     cases = []
+
+    def add(case_id, group, name, condition, opts):
+        spec = fixture(catalog, group, name, opts)
+        try:
+            trace = record(spec, opts)
+        except Exception as e:
+            raise RuntimeError((case_id, name, condition)) from e
+        cases.append((case_id, group, name, condition, spec, trace))
+        return trace
+
     for group, generate in [('action', actions), ('support', supports), ('faction', factions)]:
         for i, (name, condition, opts) in enumerate(generate(catalog), 1):
-            case_id = f'effects.{group}.{i:03}'
-            spec = fixture(catalog, group, name, opts)
-            try:
-                trace = record(spec, opts)
-            except Exception as e:
-                raise RuntimeError((case_id, name, condition)) from e
-            cases.append((case_id, group, name, condition, spec, trace))
+            add(f'effects.{group}.{i:03}', group, name, condition, opts)
+    if '--port' in sys.argv[2:]:
+        def play(key, name, condition, **opts):
+            group = 'support' if catalog._support_taxonomy_entry(name) else 'action'
+            trace = add(f'effects.cross.{key}', group, name, condition, opts)
+            assert trace[-1]['result']['success'] and not trace[-1]['seats']['a']['choice'], key
+            return trace
+
+        port_effects(catalog, play)
+        assert len({case[0] for case in cases}) == len(cases)
     result = subprocess.run(['node', '--import', 'tsx', str(Path(__file__).with_name('replay.ts'))],
                             input=json.dumps([case[4] for case in cases]), text=True, stdout=subprocess.PIPE, check=True)
     rows = [row(*case, runs) for case, runs in zip(cases, json.loads(result.stdout), strict=True)]
@@ -349,6 +360,17 @@ def main():
 
 
 if __name__ == '__main__':
+    sys.dont_write_bytecode = True
+    from cases import NEAR, NEUTRAL, RED, actions, factions, port_effects, supports
+
+    baseline = Path(sys.argv[1]).resolve()
+    sys.path.insert(0, str(baseline))
+    from server import game as engine
+    from server.cards import Card
+
+    if Path(engine.__file__).resolve() != baseline / 'server/game.py':
+        raise RuntimeError('Wrong Python engine')
+
     # Use explicit permutations and draw indices, never a shared PRNG seed.
     with (patch('random.shuffle', lambda xs: xs.reverse()), patch('random.sample', lambda xs, n: xs[:n]),
           patch('random.choice', lambda xs: xs[0]), patch('random.randrange', lambda n: 0)):

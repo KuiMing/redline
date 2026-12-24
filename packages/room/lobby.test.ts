@@ -381,6 +381,26 @@ describe("join, resume and authentication", () => {
     });
   });
 
+  it("keeps host settings through joins and rejects changes if a saved seat lost its credential", () => {
+    const settings = { ai_red_army: true, market_mode: "all_cards", control_mode: "joycon", joycon_count: 3 };
+    const { game_id, host, lobby, post, state } = setup(settings);
+    expect(state()).toMatchObject(settings);
+    expect(post("/join", { game_id, name: "P2", market_mode: "sample_53", ai_red_army: false }))
+      .toMatchObject({ resumed: false });
+    expect(post("/market-mode", { ...host, market_mode: "unknown" })).toEqual({ error: "Invalid game difficulty" });
+    expect(state()).toMatchObject(settings);
+    const before = state();
+    const save = lobby.save(game_id)!;
+    save.room.seats[0].token = "";
+    lobby.restore(save);
+    expect(post("/ready", { ...host, ready: true })).toEqual({ error: "Invalid player credentials" });
+    expect(post("/choose-faction", { ...host, faction_id: "mongol" })).toEqual({ error: "Invalid player credentials" });
+    for (const path of ["/start", "/market-mode", "/ai-red-army"]) {
+      expect(post(path, { ...host, market_mode: "sample_53", enabled: false })).toEqual({ error: "Host authentication failed" });
+    }
+    expect(state()).toEqual(before);
+  });
+
   it("fails closed for missing, malformed, or another seat's credentials without mutation", () => {
     const { post, host, join, state, game_id, lobby } = setup({ device_id: "known" });
     const guest = join("Guest");

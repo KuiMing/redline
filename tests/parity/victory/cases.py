@@ -7,7 +7,7 @@ from server.victory import WAN_EXPANSION_TOWNS
 RED = 'red_army'
 
 
-def cases(game):
+def cases(game, *, port=False):
     towns = list(game.map['towns'])
     inside = [t for t in towns if game._is_inside_wall_town(t) and t != '北京']
     outside = [t for t in towns if not game._is_inside_wall_town(t)]
@@ -141,3 +141,25 @@ def cases(game):
                [('taiwan_green', inside[:13]), ('hakka', inside[:1]), red])
     yield flow('shared.dissolve', '綠線共用客家第14處，紅軍末手瓦解共用點',
                [('taiwan_green', inside[:13]), ('hakka', inside[13:14]), red], dissolve=inside[13])
+
+    if not port:
+        return
+
+    # Red sits second but acts last. P1 and P3 count the same physical town;
+    # dissolve it through P1, not through its owner P3.
+    church = ('underground_church', ['天津'])
+    pool = [t for t in legal if t != '天津'][:13]
+    solo = ('liberals', [t for t in inside if t != '天津' and t not in pool
+                         and game.can_faction_develop_in_town('liberals', t)][:14])
+    for count in (14, 10):
+        shared = ('taiwan_green', pool[:count - 1])
+        seats = [shared, beijing, church, solo]
+        yield flow(f'co.shared-{count}-hold', f'第20輪綠線與地下教會共計{count}/14，自由派14/14',
+                   seats, 'P1' if count == 14 else 'P4', turn=20,
+                   co=['P3', 'P4'] if count == 14 else ['P1', 'P3'])
+        yield flow(f'co.shared-{count}-hit', f'第20輪透過綠線瓦解地下教會天津，兩席同降至{count - 1}/14',
+                   seats, 'P4', turn=20, dissolve='天津', co=['P1', 'P3'] if count == 14 else [])
+    for hit in (False, True):
+        yield flow('co.exact-20-' + ('hit' if hit else 'hold'), '第20輪苗族缺必含點，6/9 正好共同勝利門檻',
+                   [('miao', ['天津', *outside[:5]]), solo, beijing], 'P2', turn=20,
+                   dissolve='天津' if hit else None, co=[] if hit else ['P1'])

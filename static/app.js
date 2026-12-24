@@ -3301,7 +3301,7 @@ function openEthnicRitualGuessModal() {
 
 function strategicMapUrl() {
   const url = new URL('/static/leaflet_game_map.html', window.location.origin);
-  url.searchParams.set('v', 'player-progress-1');
+  url.searchParams.set('v', 'game-port-1');
   if (gameId) url.searchParams.set('gameId', gameId);
   if (playerId) url.searchParams.set('playerId', playerId);
   return url.toString();
@@ -4391,6 +4391,8 @@ function anotherModalIsVisible() {
 function maybeOpenJoyconFirstCommandHelp(state = window.lastGameState) {
   joyconFirstCommandHelpTimer = null;
   if (!state || !gameId || !playerId || joyconFirstCommandHelpWasShown()) return;
+  // A timer queued on the last turn can fire after the victory dialog is minimized.
+  if (state.game_phase === 'finished' || window.lastGameState?.game_phase === 'finished') return;
   const mode = knownJoyconControlMode();
   if (!mode) {
     requestJoyconControlMode();
@@ -4559,7 +4561,8 @@ function renderVictoryModal(state) {
     return;
   }
   const players = state.players || [];
-  const winnerPlayer = players.find(p => p.name === winner)
+  const winnerPlayer = players.find(p => state.winner_player_id && p.id === state.winner_player_id)
+    || players.find(p => p.name === winner)
     || (winner === 'red_army' ? players.find(p => p.faction === 'red_army') : null);
   const winnerFaction = winnerPlayer?.faction || (winner === 'red_army' ? 'red_army' : null);
   const winnerColor = factionNameColor(winnerFaction) || '#e5ecf5';
@@ -4635,7 +4638,7 @@ function renderVictoryModal(state) {
     const insideWall = orgCounts.inside_wall ?? 0;
     const outsideWall = orgCounts.outside_wall ?? Math.max(0, totalOrgs - insideWall);
     const color = factionNameColor(p.faction) || '#e5ecf5';
-    const isWinner = winnerPlayer ? p.name === winnerPlayer.name : false;
+    const isWinner = p === winnerPlayer;
     return `
       <div class="victory-summary-row${isWinner ? ' winner-row' : ''}">
         <span class="victory-player-name" style="color:${color}">${escapeHtml(p.name)}${isWinner ? '&nbsp;🏆' : ''}</span>
@@ -4822,14 +4825,15 @@ function localizePeerActionNoticeText({ actor, text, playerNames = [] }) {
 
 function findLatestPeerActionSinceIndex(state, fromIndex) {
   const entries = state.action_log || [];
-  const others = (state.players || []).filter(p => p.id !== playerId);
-  if (!others.length) return null;
+  const players = state.players || [];
   for (let i = entries.length - 1; i >= fromIndex; i--) {
     const raw = entries[i];
     if (typeof raw !== 'string') continue;
     const stripped = raw.replace(/^\[Turn \d+\]\s*/, '');
-    const actor = others.find(p => p.name && stripped.startsWith(p.name));
-    if (!actor) continue;
+    // Legacy log lines contain names, not seat IDs. Never attribute an ambiguous line to a peer.
+    const matches = players.filter(p => p.name && stripped.startsWith(p.name));
+    if (matches.length !== 1 || matches[0].id === playerId) continue;
+    const actor = matches[0];
     let cardName = null;
     let bestLength = 0;
     const catalog = cardPresentationCatalog || {};

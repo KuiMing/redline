@@ -184,6 +184,7 @@ export function interactive_support_dissolve_targets_near_town(
   const targets: any[] = [];
   const seen_physical_targets = new Set<any>();
   const excluded_keys = new Set(listOf(exclude_target_keys ?? []));
+  if (excluded_target != null) excluded_keys.add(excluded_target);
   const opponents =
     target_players != null ? listOf(target_players) : listOf(players).filter((other) => other !== player);
   let available_shield_discards = Math.max(
@@ -200,7 +201,6 @@ export function interactive_support_dissolve_targets_near_town(
       if (
         target_owner == null ||
         target_owner === player ||
-        target_key === excluded_target ||
         contains(seen_physical_targets, target_key) ||
         contains(excluded_keys, target_key) ||
         !contains(reachable, town) ||

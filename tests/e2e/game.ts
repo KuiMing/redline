@@ -1,7 +1,7 @@
 import type { Browser, Page } from "playwright";
 import { expect } from "vitest";
 import { openPage, recordAction } from "./local.ts";
-import type { PlayerView as View } from "../../packages/protocol/state.ts";
+import type { ChoiceView, PlayerView as View } from "../../packages/protocol/state.ts";
 
 const factions = [
   { label: "紅軍", base: "北京" },
@@ -39,6 +39,11 @@ export function seat(page: Page) {
   return page.evaluate(() => window.RedlineSession.current().playerId);
 }
 
+export async function strategicMap(page: Page) {
+  await page.frameLocator("#strategicMapFrame").locator("#map.leaflet-container").waitFor();
+  return page.frame({ url: /\/static\/leaflet_game_map\.html/ })!;
+}
+
 export async function ready(page: Page, index: number) {
   const faction = factions[index];
   await page.locator("#factionList").getByRole("button", { name: faction.label, exact: true }).click();
@@ -53,8 +58,16 @@ export async function ready(page: Page, index: number) {
   await page.locator("#toggleReadyBtn").click();
 }
 
-export async function startGame(browser: Browser, url: string, count: number, market: string, ai = false, names: string[] = []) {
-  const host = await openPage(browser, url);
+export function startGame(browser: Browser, url: string, count: number, market: string, ai = false, names: string[] = []) {
+  return enterGame(() => openPage(browser, url), count, market, ai, names);
+}
+
+export function startGameFromPages(pages: Page[], market: string) {
+  return enterGame(i => pages[i], pages.length, market, false, []);
+}
+
+async function enterGame(pageAt: (i: number) => Page | Promise<Page>, count: number, market: string, ai: boolean, names: string[]) {
+  const host = await pageAt(0);
   await host.locator(ai ? "#sfCreateAi" : "#sfCreateHuman").click();
   await host.locator(`[data-sf-market="${market}"]`).click();
   await host.locator('[data-sf-control="computer"]').click();
@@ -62,12 +75,12 @@ export async function startGame(browser: Browser, url: string, count: number, ma
   await host.locator("#playerName").fill(names[0] ?? "P1");
   await host.locator("#createRoomBtn").click();
   await host.locator("#factionPicker").waitFor();
-  const code = await host.evaluate<string>("window.RedlineSession.current().gameId");
+  const code = await host.locator("#roomId").inputValue();
   await ready(host, ai ? 1 : 0);
 
   const pages = [host];
   for (let i = 1; i < count; i++) {
-    const guest = await openPage(browser, url);
+    const guest = await pageAt(i);
     await guest.locator("#sfRoomCode").fill(code);
     await guest.locator("#sfJoinBtn").click();
     await guest.locator("#playerName").fill(names[i] ?? `P${i + 1}`);
@@ -125,7 +138,14 @@ export function dispatch(page: Page, action: string, payload: Record<string, unk
   return page.evaluate((args) => window.sendAction(args.action, args.payload), { action, payload });
 }
 
-export async function settle(game: Awaited<ReturnType<typeof startGame>>) {
+function resolveByCommand(page: Page, choice: ChoiceView) {
+  const index = choice.type === "multi_card_choice"
+    ? Array.from({ length: choice.count! }, (_, i) => i)
+    : choice.type === "reaction_choice" ? 1 : 0;
+  return dispatch(page, "resolve_choice", { choice_id: choice.choice_id, index });
+}
+
+export async function settle(game: Awaited<ReturnType<typeof startGame>>, resolve = resolveByCommand) {
   for (let step = 0; step < 40; step++) {
     const state = await view(game.host);
     const choice = state.pending_choice;
@@ -156,13 +176,7 @@ export async function settle(game: Awaited<ReturnType<typeof startGame>>) {
     ) {
       expect(own.cards.length).toBeGreaterThan(0);
     }
-    const index =
-      own.type === "multi_card_choice"
-        ? Array.from({ length: own.count! }, (_, i) => i)
-        : own.type === "reaction_choice"
-          ? 1
-          : 0;
-    await act(game.pages, page, () => dispatch(page, "resolve_choice", { choice_id: own.choice_id, index }));
+    await act(game.pages, page, () => resolve(page, own));
   }
   throw new Error("Unresolved choice chain");
 }
@@ -170,12 +184,14 @@ export async function settle(game: Awaited<ReturnType<typeof startGame>>) {
 export async function dismissAnnouncements(page: Page) {
   const state = await view(page);
   expect(state.error).toBeUndefined();
-  // Click in stacking order. At game over, the victory dialog covers the era and action dialogs.
+  // The choice and victory dialogs cover the era and action dialogs until dismissed.
   const selectors = [
     "#eventRevealCard",
     "#peerActionNotice:not(.peer-action-notice-minimized) #peerActionNoticeMinimizeBtn",
   ];
-  if (!state.winner) selectors.push("#eraAchievementMinimizeBtn", "#closeUnavailableActionModalIcon");
+  if (!(await page.locator("#choiceModal:visible, #victoryModal:visible").count())) {
+    selectors.push("#eraAchievementMinimizeBtn", "#closeUnavailableActionModalIcon");
+  }
   for (const selector of selectors) {
     const button = page.locator(selector);
     if (await button.isVisible()) await button.click();
