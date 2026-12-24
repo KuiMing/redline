@@ -31,6 +31,8 @@ pnpm dev
 
 **驗證**：在專案根目錄執行 `pnpm typecheck` 和 `pnpm test`。要分開檢查回放或房間相關行為，可執行 `pnpm test:replay` 或 `pnpm test:room`。
 
+**重寫完整性**：查看 [Python 與 TypeScript 對照報告](docs/records/typescript-parity/report.md)，了解受驗版本、已知規則差異、哪些工具仍需 Python，以及如何重跑對照與完整對局。
+
 ```bash
 pnpm exec playwright install chromium  # 首次執行瀏覽器測試前
 uv sync --frozen                       # 完整 E2E 需要 Python MCP Client，遊戲啟動不用

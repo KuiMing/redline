@@ -1,0 +1,195 @@
+python_test,imports_server,behavior,related_cases_or_files,scope_limit
+test_action_card_regressions.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_ai_ack_same_socket.py,yes,AI 公開報告、排程與確認,ai/pace-; packages/room/session.test.ts,對照計時與換手；非逐欄比對所有公開報告
+test_ai_red_army_public_report.py,yes,AI 公開報告、排程與確認,ai/pace-; packages/room/session.test.ts,對照計時與換手；非逐欄比對所有公開報告
+test_ai_red_army_toggle.py,yes,房主設定與紅軍席位,node.market; worker.market; packages/room/lobby.test.ts,另見 games 的真人／AI 設定
+test_aid_x_discard_joycon_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_all_era_trigger_scopes.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_all_victory_scopes.py,yes,勝利範圍與輪末時機,victory.; tests/parity/games,含紅軍存活與非紅軍結算，不以測試捷徑代替終局
+test_bait_exhaustion_ui_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_base_dissolve_rules.py,yes,基地瓦解與共用,board.base-hit; board.protected; victory.shared.dissolve,驗證棋盤，不含圖示位置
+test_batch_purchase.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_belt_road_red_turn_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_board_towns_retirement.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
+test_build_entitlement_queue.py,yes,組織建立、距離與佇列,board.queue; board.supported; effects.faction; packages/engine/invariants.test.ts,驗許可與順序，未窮舉所有隊列重排
+test_build_queue_test_route.py,yes,組織建立、距離與佇列,board.queue; board.supported; effects.faction; packages/engine/invariants.test.ts,驗許可與順序，未窮舉所有隊列重排
+test_build_view_persistence_test_route.py,yes,移動、佔位、鐵路與顯示,board.road; board.rail; board.blocked; board.distance; scripts/tests/js/rail_highlight_harness.js,不把路網比對視為所有高亮與視窗位置均通過
+test_business_network_transport_test_route.py,yes,企業人脈與指定席位結果,effects.action; packages/room/session.test.ts,核對指定席位與其他席可見資料
+test_business_network_ws_result.py,yes,企業人脈與指定席位結果,effects.action; packages/room/session.test.ts,核對指定席位與其他席可見資料
+test_card_presentation_catalog.py,yes,陣營與卡牌清單,node.factions; node.card-presentation; worker.factions; worker.card-presentation,比對服務回應；不要求 Python 內部再匯出
+test_card_scenario_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_ccdi_choice_test_route.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_controller_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_current_playtest_batch.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_destroyed_red_base_marker_test_route.py,yes,基地瓦解與共用,board.base-hit; board.protected; victory.shared.dissolve,驗證棋盤，不含圖示位置
+test_discard_reshuffle_test_route.py,yes,牌庫、棄牌、置頂與輪末,effects.action; steps.2p; packages/engine/invariants.test.ts,僅覆蓋列出牌效及選擇，未重建全部強制牌序
+test_discard_topdeck_choice_test_route.py,yes,牌庫、棄牌、置頂與輪末,effects.action; steps.2p; packages/engine/invariants.test.ts,僅覆蓋列出牌效及選擇，未重建全部強制牌序
+test_dissolve_target_cancel.py,yes,待決選擇、取消、瓦解與阻擋,board.cancel; board.confirm; board.required; board.spy-shared,逐步比對盤面，包含共享間諜差異
+test_divide_targets.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_draw_log_privacy.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_draw_privacy_test_route.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_elite_defection_discard_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_elite_defection_event_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_end_turn_topdeck_test_route.py,yes,牌庫、棄牌、置頂與輪末,effects.action; steps.2p; packages/engine/invariants.test.ts,僅覆蓋列出牌效及選擇，未重建全部強制牌序
+test_enemy_occupancy_test_route.py,yes,移動、佔位、鐵路與顯示,board.road; board.rail; board.blocked; board.distance; scripts/tests/js/rail_highlight_harness.js,不把路網比對視為所有高亮與視窗位置均通過
+test_era_event_layout_test_route.py,yes,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_era_lifecycle.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_era_notification_test_route.py,yes,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_era_restrict_ignore_distance_test_route.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_era_trigger.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_event_audit_oracle.py,no,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_event_card_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_event_cycle_boundary.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_event_multiplayer_outcomes.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_event_per_player_outcomes.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_event_reveal_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_expand_results_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_faction_ability_trigger_paths.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_faction_action_used_test_route.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_faction_picker_era_stage.py,yes,陣營與卡牌清單,node.factions; node.card-presentation; worker.factions; worker.card-presentation,比對服務回應；不要求 Python 內部再匯出
+test_faction_presentation_module.py,yes,陣營與卡牌清單,node.factions; node.card-presentation; worker.factions; worker.card-presentation,比對服務回應；不要求 Python 內部再匯出
+test_force_base_selection_test_route.py,yes,選基地、席次與開局,board.bases; board.setup; board.variant; packages/room/lobby.test.ts,另比對後續北京預留行為
+test_gambler_whisper_result_modal_lifecycle.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_game_base_setup.py,yes,選基地、席次與開局,board.bases; board.setup; board.variant; packages/room/lobby.test.ts,另比對後續北京預留行為
+test_game_build_eligibility_rules.py,yes,組織建立、距離與佇列,board.queue; board.supported; effects.faction; packages/engine/invariants.test.ts,驗許可與順序，未窮舉所有隊列重排
+test_game_card_rules.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_game_catalog.py,yes,陣營與卡牌清單,node.factions; node.card-presentation; worker.factions; worker.card-presentation,比對服務回應；不要求 Python 內部再匯出
+test_game_choice_rules.py,yes,待決選擇、取消、瓦解與阻擋,board.cancel; board.confirm; board.required; board.spy-shared,逐步比對盤面，包含共享間諜差異
+test_game_era_rules.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_game_event_display.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_game_event_effect_triggers.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_game_event_triggers.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_game_faction_ability_triggers.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_game_faction_rules.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_game_generic_activated_ability_triggers.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_game_log_rules.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_game_map_rules.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
+test_game_market_cost_rules.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_game_market_transactions.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_game_menu_button_browser.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_game_music_browser.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_game_organization_scope_rules.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
+test_game_red_army_action_triggers.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_game_replay_regression.py,no,多席回放,steps.,原始四組及逐步還原；額外比對即時深拷貝
+test_game_session_resume.py,yes,大廳、加入、恢復與回到首頁,node.seats; worker.resume; tests/e2e/game.test.ts; packages/room/lobby.test.ts,含兩端實際對局；未逐項重演所有舊 UI 操作
+test_game_state_projection_helpers.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_game_support_rules.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_game_support_target_rules.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_hand_over_five_joycon_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_hand_preview_test_route.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_hong_kong_base_relocation.py,yes,香港遷移與換手,board.relocate; tests/parity/events/cases.py; ai/hk-wait,驗成功、佔用與結算等待
+test_hong_kong_base_relocation_actor_state.py,yes,香港遷移與換手,board.relocate; tests/parity/events/cases.py; ai/hk-wait,驗成功、佔用與結算等待
+test_hong_kong_era_red_discard_test_route.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_hong_kong_safehouse_test_route.py,yes,組織建立、距離與佇列,board.queue; board.supported; effects.faction; packages/engine/invariants.test.ts,驗許可與順序，未窮舉所有隊列重排
+test_host_only_game_difficulty.py,yes,房主設定與紅軍席位,node.market; worker.market; packages/room/lobby.test.ts,另見 games 的真人／AI 設定
+test_hotseat_ai_ack_joycon_browser.py,yes,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_hotseat_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_hu_taiwan_shared_test_route.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
+test_india_support_purchase_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_inside_wall_era_and_status.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_inside_wall_test_route.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
+test_intel_network_cancel_reaction_proof.py,yes,取消反應與期限,board.counter; board.decline; tests/e2e/reaction.test.ts; packages/room/session.test.ts,規則與席位結果另比；時鐘由 TS Session 測試控制
+test_intel_network_reaction_test_routes.py,yes,取消反應與期限,board.counter; board.decline; tests/e2e/reaction.test.ts; packages/room/session.test.ts,規則與席位結果另比；時鐘由 TS Session 測試控制
+test_intel_network_recipient_browser.py,no,情報網收件者,effects.action; board.counter,比對牌效；滑鼠與觸控選人未分開對照
+test_intel_network_recipient_choice.py,yes,情報網收件者,effects.action; board.counter,比對牌效；滑鼠與觸控選人未分開對照
+test_intel_network_test_route.py,yes,情報網收件者,effects.action; board.counter,比對牌效；滑鼠與觸控選人未分開對照
+test_joycon_bridge.py,no,實體 Joy-Con 與 Bridge,tools/joycon_bridge; docker-compose.yml,保留 Python；模擬 Bridge 不能驗證實機與封包轉換
+test_joycon_docker_compose.py,no,實體 Joy-Con 與 Bridge,tools/joycon_bridge; docker-compose.yml,保留 Python；模擬 Bridge 不能驗證實機與封包轉換
+test_joycon_dual_bridge.py,no,實體 Joy-Con 與 Bridge,tools/joycon_bridge; docker-compose.yml,保留 Python；模擬 Bridge 不能驗證實機與封包轉換
+test_joycon_help_top_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_living_room_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_lobby_faction_assignment_race.py,yes,選基地、席次與開局,board.bases; board.setup; board.variant; packages/room/lobby.test.ts,另比對後續北京預留行為
+test_lobby_flow.py,no,大廳、加入、恢復與回到首頁,node.seats; worker.resume; tests/e2e/game.test.ts; packages/room/lobby.test.ts,含兩端實際對局；未逐項重演所有舊 UI 操作
+test_lobby_player_auth.py,yes,大廳、加入、恢復與回到首頁,node.seats; worker.resume; tests/e2e/game.test.ts; packages/room/lobby.test.ts,含兩端實際對局；未逐項重演所有舊 UI 操作
+test_lobby_start_seat_order.py,yes,選基地、席次與開局,board.bases; board.setup; board.variant; packages/room/lobby.test.ts,另比對後續北京預留行為
+test_macos_app_launcher.py,no,macOS App,tools/macos_app/launcher.py,Python 打包入口未移植；未建置 DMG
+test_manchuria_era_reorder_test_route.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_map_action_labels.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_map_authoritative_regions.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
+test_map_data_routes.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
+test_map_data_single_source.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
+test_map_filter_action_targets.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_map_legend_markers.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_map_socket_resilience.py,yes,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
+test_mcp_docker_compose_config.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_e2e_smoke.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_error_handling.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_http_transport.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_privacy_and_legal_actions.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_redline_client_connection_lifecycle.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_mcp_tool_schemas.py,no,MCP、Docker 與工具客戶端,tests/e2e/mcp_client.py; mcp_server/,用 Python 客戶端連 TS；非 MCP Server 移植、Docker 或完整工具驗收
+test_move_confirmation_test_route.py,yes,移動、佔位、鐵路與顯示,board.road; board.rail; board.blocked; board.distance; scripts/tests/js/rail_highlight_harness.js,不把路網比對視為所有高亮與視窗位置均通過
+test_national_people_congress_all_players.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_negotiation_targeting.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_negotiation_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_no_phase_action_notice_bar.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_nonviolence_wording.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_npc_inner_build_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_npc_red_dissolve_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_peer_choice_notice_test_route.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
+test_pending_choice_board_action_guards.py,yes,待決選擇、取消、瓦解與阻擋,board.cancel; board.confirm; board.required; board.spy-shared,逐步比對盤面，包含共享間諜差異
+test_pending_choice_board_guard_test_route.py,yes,待決選擇、取消、瓦解與阻擋,board.cancel; board.confirm; board.required; board.spy-shared,逐步比對盤面，包含共享間諜差異
+test_planning_lobby_ui_test_route.py,yes,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_press_advantage_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_propagandist_joycon_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_purchase_deck_ui_test_route.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_rail_route_edges.py,yes,移動、佔位、鐵路與顯示,board.road; board.rail; board.blocked; board.distance; scripts/tests/js/rail_highlight_harness.js,不把路網比對視為所有高亮與視窗位置均通過
+test_reaction_event_reveal_browser.py,no,反應視窗與事件提示,tests/e2e/reaction.test.ts,驗證取消及私密資訊；提示疊放未逐一對照
+test_reaction_timeout_and_privacy.py,yes,取消反應與期限,board.counter; board.decline; tests/e2e/reaction.test.ts; packages/room/session.test.ts,規則與席位結果另比；時鐘由 TS Session 測試控制
+test_reaction_trigger_paths_projection.py,yes,取消反應與期限,board.counter; board.decline; tests/e2e/reaction.test.ts; packages/room/session.test.ts,規則與席位結果另比；時鐘由 TS Session 測試控制
+test_recruit_talent_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_red_army_abilities_test_route.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_red_army_ability_timing_ws.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_red_army_ai_lifecycle.py,yes,AI 公開報告、排程與確認,ai/pace-; packages/room/session.test.ts,對照計時與換手；非逐欄比對所有公開報告
+test_red_army_ai_strategy.py,yes,紅軍策略、評分與停止,ai/; tests/parity/ai/run.py,使用預設策略和相同席位資訊，不涵蓋外部控制器
+test_red_army_controller.py,no,外部紅軍控制器,red_army_controller/__main__.py,仍為 Python，非內建 AI
+test_red_army_empty_ability_feedback.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_red_army_lobby_requirement.py,yes,房主設定與紅軍席位,node.market; worker.market; packages/room/lobby.test.ts,另見 games 的真人／AI 設定
+test_red_army_policy_entry_point.py,yes,紅軍策略、評分與停止,ai/; tests/parity/ai/run.py,使用預設策略和相同席位資訊，不涵蓋外部控制器
+test_red_army_policy_scoring.py,no,紅軍策略、評分與停止,ai/; tests/parity/ai/run.py,使用預設策略和相同席位資訊，不涵蓋外部控制器
+test_red_army_policy_state_machine.py,yes,紅軍策略、評分與停止,ai/; tests/parity/ai/run.py,使用預設策略和相同席位資訊，不涵蓋外部控制器
+test_red_army_single_result_prompt.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_red_support_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_remove_to_purchase_test_route.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_safehouse_range_test_route.py,yes,組織建立、距離與佇列,board.queue; board.supported; effects.faction; packages/engine/invariants.test.ts,驗許可與順序，未窮舉所有隊列重排
+test_scope_audit_test_route.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
+test_server_info.py,yes,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
+test_set_hand_test_route.py,yes,測試工具與場景準備,tests/e2e/game.test.ts; tests/worker/http.test.ts,一般入口不提供測試路由；手牌設置與工具 API 不屬玩家行為
+test_shared_dissolve_test_route.py,yes,基地瓦解與共用,board.base-hit; board.protected; victory.shared.dissolve,驗證棋盤，不含圖示位置
+test_shared_organization_map_marker.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_show_strength_choice_test_route.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_sl_focus_detail_reopen_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_sl_global_focus_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_spy_test_route.py,yes,待決選擇、取消、瓦解與阻擋,board.cancel; board.confirm; board.required; board.spy-shared,逐步比對盤面，包含共享間諜差異
+test_start_flow_browser.py,no,大廳、加入、恢復與回到首頁,node.seats; worker.resume; tests/e2e/game.test.ts; packages/room/lobby.test.ts,含兩端實際對局；未逐項重演所有舊 UI 操作
+test_start_flow_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_start_flow_room_settings.py,yes,房主設定與紅軍席位,node.market; worker.market; packages/room/lobby.test.ts,另見 games 的真人／AI 設定
+test_start_screen_webgl.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_stick_game_menu_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_support_card_hook_audit.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_support_card_play_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_support_card_region_leadership.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_support_event_progress.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_support_no_target_modal_ui.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_support_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_taiwan_support_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_test_routes_gate.py,no,測試工具與場景準備,tests/e2e/game.test.ts; tests/worker/http.test.ts,一般入口不提供測試路由；手牌設置與工具 API 不屬玩家行為
+test_thinker_sl_focus_joycon_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_tibet_era_red_build_test_route.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_town_detail_popup_browser.py,no,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
+test_town_display_latlng_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
+test_trade_war_event_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_trash_choice_ui_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_underground_party_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
+test_urumqi_event_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
+test_uyghur_era_red_dissolve_test_route.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
+test_validate_ui_card_flows_runtime.py,no,測試工具與場景準備,tests/e2e/game.test.ts; tests/worker/http.test.ts,一般入口不提供測試路由；手牌設置與工具 API 不屬玩家行為
+test_vector_basemap.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
+test_victory_restart_p1_control_browser.py,yes,結算後重開,tests/e2e/game.test.ts; static/app.js,已驗勝利視窗，重開後 P1 手把控制權未比對
+test_victory_restart_ui.py,no,結算後重開,tests/e2e/game.test.ts; static/app.js,已驗勝利視窗，重開後 P1 手把控制權未比對
+test_victory_round_wrap.py,yes,勝利範圍與輪末時機,victory.; tests/parity/games,含紅軍存活與非紅軍結算，不以測試捷徑代替終局
+test_victory_test_route.py,yes,勝利範圍與輪末時機,victory.; tests/parity/games,含紅軍存活與非紅軍結算，不以測試捷徑代替終局
+test_ws_action_error_surfacing.py,yes,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
+test_ws_flow.py,no,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
+test_ws_flow_sync.py,no,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
+test_ws_playwright.py,no,連線、錯誤與重連,node.view; worker.view; apps/local/server.test.ts; tests/e2e/game.test.ts,實際 WS、同席地圖與重連；非跨區網測試
