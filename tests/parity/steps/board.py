@@ -58,6 +58,24 @@ def fixtures():
                    ["buy_cards", []], ["buy_cards", [999]], mode=mode, funds=0)
     yield case("empty-supply", ["return"])
 
+    # Test the actual charge, not only the price shown in the market.
+    market = ["武裝集團", "武裝者", "英美奧援", "印度奧援", "領導"]
+    armories = ["佬沃", "美斯樂", "賀猛", "芒賽"]
+    for count in range(5):
+        cost = 4 - min(count, 3) + max(0, 2 - count)
+        yield case(f"armory-{count}", ["buy_cards", [6, 7, 0]], market=market,
+                   own=dict.fromkeys(armories[:count], 1), payment={"money": cost, "propaganda": 3})
+    for name, faction, indices, accept in [
+        ("nonviolent", "minyun", [0, 6], False),
+        ("nonviolent-legal", "minyun", [0, 10], True),
+        ("india-other", "tibet_dehradun", [0, 8], False),
+        ("india-own", "tibet_dehradun", [0, 9], True),
+        ("distraction", "liberals", [0, 4], False),
+        ("conflict", "liberals", [0, 5], False),
+        ("sold-out", "liberals", [6, 0], False),
+    ]:
+        yield case(name, ["buy_cards", indices], faction=faction, market=market, accept=accept)
+
 
 def prepare(c):
     seats = [("a", "A"), ("r", "R")]
@@ -95,6 +113,14 @@ def prepare(c):
 
     a.hand = list(map(card, c.get("hand", [])))
     r.hand = list(map(card, c.get("other", [])))
+    if "market" in c:
+        g.purchase_area = g._static_purchase_cards() + [
+            g._make_support_card(n) if n.endswith("奧援") else card(n) for n in c["market"]
+        ]
+        if "payment" in c:
+            assert all(g.map["towns"][t]["type"] == "軍火庫" for t in a.organizations)
+        if c["name"] == "sold-out":
+            g.static_purchase_supply["宣傳家"] = 0
     if c["name"] == "empty-supply":
         g.static_purchase_supply[g.purchase_area[0].name] = 0
     return g
@@ -131,6 +157,17 @@ def play(c):
         step["zones"] = [[card.name for card in cards] for p in game.players
                          for cards in [p.hand, p.deck.draw_pile, p.deck.discard_pile]]
         trace.append(json.loads(json.dumps(step)))
+    if "market" in c:
+        result = trace[1]["extra"]
+        if "payment" in c:
+            assert result["payment"] == c["payment"], c["name"]
+            assert game.players[0].resources == {k: 20 - v for k, v in c["payment"].items()}
+        elif c["accept"]:
+            assert result.get("success"), c["name"]
+        else:
+            assert result.get("error"), c["name"]
+            for key in ("zones", "states"):
+                assert trace[1][key] == trace[0][key], c["name"]
     return trace
 
 
@@ -140,6 +177,8 @@ def summary(trace):
             return result["error"]
         if "options" in result:
             return "/".join(result["options"]) + "; 天津=" + result["天津"]
+        if "payment" in result:
+            return f'{"/".join(result["purchased_cards"])}: {result["payment"]["money"]}資金 + {result["payment"]["propaganda"]}宣傳'
         if "zone" in result:
             return f'{result["zone"]}={result["count"]}'
         if "towns" in result and "aliases" in result:
@@ -155,19 +194,29 @@ def compare(first_difference):
                                      input=json.dumps(cases), text=True)
     with patch.multiple(random, shuffle=lambda xs: None, choice=lambda xs: xs[0],
                         sample=lambda xs, n: xs[:n], randrange=lambda n: 0):
-        for c, actual in zip(cases, json.loads(output), strict=True):
+        for c, runs in zip(cases, json.loads(output), strict=True):
             expected = play(c)
+            actual = runs["live"]
+            restore_diff = first_difference(actual, runs["restore"])
+            mode = "live" if restore_diff else "live+restore"
             diff = first_difference(expected, actual)
+            if restore_diff and not diff:
+                mode, actual, diff = "restore", runs["restore"], restore_diff
             status = "different" if diff else "match"
-            evidence = "steps/board.py:" + c["name"]
+            evidence = f'steps/board.py:{c["name"]} {mode}'
             if diff:
                 path, left, right = diff
                 evidence += f" {path}: {str(left)[:120]} → {str(right)[:120]}"
-                if c["name"] == "empty-supply" and (path, left, right) == ("[1].extra.count", 2, 1):
+                if not restore_diff and c["name"] == "empty-supply" and (path, left, right) == ("[1].extra.count", 2, 1):
                     status = "intentional"
                     evidence += " (LOCAL_VALIDATION.md §差異與回復 1)"
-            yield dict(id="board." + c["name"], condition=c["name"],
+            condition = c["name"]
+            if "market" in c:
+                condition += f' {c.get("faction", "liberals")} 買' + "、".join(
+                    expected[0]["states"]["a"]["purchase_area"][i] for i in c["ops"][0][1])
+            purchase = c["ops"][0][0] == "buy_cards"
+            yield dict(id="board." + c["name"], condition=condition,
                        action=json.dumps(c["ops"], ensure_ascii=False, separators=(",", ":")),
-                       source="server/game.py + game_card_play.py",
-                       entry="packages/engine/game.ts + card-play.ts",
+                       source="server/game.py:buy_cards" if purchase else "server/game.py + game_card_play.py",
+                       entry="packages/engine/game.ts:buy_cards" if purchase else "packages/engine/game.ts + card-play.ts",
                        expected=summary(expected), actual=summary(actual), status=status, evidence=evidence)

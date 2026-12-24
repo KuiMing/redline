@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Game } from "../../../packages/engine/game.ts";
 import { Card } from "../../../packages/engine/models.ts";
+import { restore, snapshot } from "../../../packages/engine/snapshot.ts";
 import { REGION_ALIAS_TO_RULER } from "../../../packages/engine/map-rules.ts";
 import type { RandomSource } from "../../../packages/engine/random.ts";
 import type { Data } from "../../../packages/engine/collections.ts";
@@ -50,6 +51,11 @@ function prepare(c: Data) {
   }
   a.hand = (c.hand ?? []).map(card);
   r.hand = (c.other ?? []).map(card);
+  if (c.market) {
+    g.purchase_area = [...g._static_purchase_cards(),
+      ...c.market.map((n: string) => n.endsWith("奧援") ? g._make_support_card(n) : card(n))];
+    if (c.name === "sold-out") g.static_purchase_supply.宣傳家 = 0;
+  }
   if (c.name === "empty-supply") g.static_purchase_supply[g.purchase_area[0].name] = 0;
   return g;
 }
@@ -86,9 +92,10 @@ function apply(g: Game, [op, x, y, z]: any[]) {
   }
 }
 
-function play(c: Data) {
-  const g = prepare(c);
+function play(c: Data, reload: boolean) {
+  let g = prepare(structuredClone(c));
   return [["init"], ...c.ops].map(op => {
+    if (reload && op[0] !== "init") g = restore(snapshot(g), fixed);
     const extra = apply(g, op) ?? {};
     const states = Object.fromEntries([...g.players.map(p => p.id), null].map(id => {
       const view: Data = structuredClone(g.state(id));
@@ -101,4 +108,5 @@ function play(c: Data) {
     return structuredClone({ label: op[0], extra, states, zones });
   });
 }
-console.log(JSON.stringify(JSON.parse(readFileSync(0, "utf8")).map(play)));
+const cases: Data[] = JSON.parse(readFileSync(0, "utf8"));
+console.log(JSON.stringify(cases.map(c => ({ live: play(c, false), restore: play(c, true) }))));

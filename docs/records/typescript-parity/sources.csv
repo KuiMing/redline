@@ -64,8 +64,8 @@ test_game_faction_rules.py,yes,陣營能力、主動能力與紅軍操作,effect
 test_game_generic_activated_ability_triggers.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
 test_game_log_rules.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線
 test_game_map_rules.py,yes,城鎮、地區、鄰接與地圖資料,board.towns; node.map-data; worker.map-data,比對資料與距離，不比舊版原始碼的字串斷言
-test_game_market_cost_rules.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
-test_game_market_transactions.py,yes,批次購買、費用與回收,board.sample_53; board.all_cards; board.empty-supply; effects.faction,含拒絕與供應回復；不涵蓋所有交易組合
+test_game_market_cost_rules.py,yes,軍火庫折扣上限與實際扣款,board.armory-; events/era/hong_kong/effect,混合批次含零到四座軍火庫；未窮舉所有折扣疊加
+test_game_market_transactions.py,yes,批次購買、費用與回收,board.sold-out; board.distraction; board.conflict; effects.faction,整批拒絕與資金抵扣；不涵蓋所有交易組合
 test_game_menu_button_browser.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
 test_game_music_browser.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
 test_game_organization_scope_rules.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
@@ -85,7 +85,7 @@ test_host_only_game_difficulty.py,yes,房主設定與紅軍席位,node.market; w
 test_hotseat_ai_ack_joycon_browser.py,yes,手把焦點、選單與操作,tests/e2e/game.test.ts mock Bridge,只驗模擬換手及遮罩；此檔專屬手勢、焦點與硬體未對照
 test_hotseat_core_js.py,no,共用 JS 輸入、事件、換席與顯示,scripts/tests/js; tests/e2e/game.test.ts,有 Node 測試；Python 包裝檔的 HTML／CSS 斷言不視為已移植
 test_hu_taiwan_shared_test_route.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
-test_india_support_purchase_test_route.py,yes,奧援分級、地區、目標與時機,effects.support; board.spy-shared,按印刷變體與分支比對，包含共享目標問題
+test_india_support_purchase_test_route.py,yes,印度研究分析室的購買限制,board.india-own; board.india-other,實際購買印度奧援與英美奧援；不比較測試路由
 test_inside_wall_era_and_status.py,yes,年代範圍、啟用與結束,tests/parity/events/cases.py:era_scopes; runtime,依年代與觸發行為查表；版面未比對
 test_inside_wall_test_route.py,yes,組織範圍與共用勝利,board.towns; victory.shared; victory.co,驗證共享計數與門檻，非所有跨牌組合
 test_intel_network_cancel_reaction_proof.py,yes,取消反應與期限,board.counter; board.decline; tests/e2e/reaction.test.ts; packages/room/session.test.ts,規則與席位結果另比；時鐘由 TS Session 測試控制
@@ -123,7 +123,7 @@ test_national_people_congress_all_players.py,yes,事件進度、個別獎懲與�
 test_negotiation_targeting.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
 test_negotiation_test_route.py,yes,出牌、目標與後續選擇,effects.action,以牌名對照；不涵蓋每種多牌連鎖或按鈕操作
 test_no_phase_action_notice_bar.py,no,共用 UI、通知或呈現,static/; tests/e2e/game.test.ts,未逐項重跑該 UI 專屬斷言；不能由規則通過推論
-test_nonviolence_wording.py,yes,陣營能力、主動能力與紅軍操作,effects.faction; steps.red_army_actions; packages/engine/dispatch.test.ts,按能力與操作時機比對，不涵蓋所有說明文字
+test_nonviolence_wording.py,yes,非暴力禁止打出與購買武裝牌,effects.faction.063; board.nonviolent; board.nonviolent-legal,驗證錯誤訊息和牌區；未逐筆比對說明文字
 test_npc_inner_build_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
 test_npc_red_dissolve_test_route.py,yes,事件進度、個別獎懲與結算,events/; tests/parity/events/cases.py,以事件及跨輪案例比對；不重跑舊工具的輸出格式
 test_peer_choice_notice_test_route.py,yes,抽牌、日誌、手牌與私人選項,steps.; board.reaction; packages/room/session.test.ts,按席位比較；全知狀態不代表實際連線

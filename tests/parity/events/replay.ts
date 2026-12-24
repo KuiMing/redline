@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Game } from "../../../packages/engine/game.ts";
 import { Card, GamePhase, TurnPhase } from "../../../packages/engine/models.ts";
 import type { RandomSource } from "../../../packages/engine/random.ts";
+import { restore, snapshot } from "../../../packages/engine/snapshot.ts";
 
 const fixed: RandomSource = {
   shuffle() {},
@@ -44,8 +45,8 @@ function frame(g: Game, result: unknown) {
   return JSON.stringify(data, (_, value) => value instanceof Card ? value.name : value);
 }
 
-function replay(input: Input) {
-  const g = new Game(input.players.map(p => [p.id, p.id]), "all_cards",
+function replay(input: Input, reload: boolean) {
+  let g = new Game(input.players.map(p => [p.id, p.id]), "all_cards",
     Object.fromEntries(input.players.map(p => [p.id, p.faction])), fixed);
   const seats = new Map(g.players.map(p => [p.id, p]));
   function card(name: string) {
@@ -81,8 +82,9 @@ function replay(input: Input) {
   const frames: string[] = [];
   for (const [name, ...args] of input.steps) {
     try {
+      if (reload) g = restore(snapshot(g), fixed);
       const values = args.map(arg => {
-        if (typeof arg === "string" && arg.startsWith("@")) return seats.get(arg.slice(1));
+        if (typeof arg === "string" && arg.startsWith("@")) return g.players.find(p => p.id === arg.slice(1));
         if (typeof arg === "string" && arg.startsWith("#")) return card(arg.slice(1));
         return arg;
       });
@@ -99,4 +101,6 @@ function replay(input: Input) {
 }
 
 const inputs: Input[] = JSON.parse(readFileSync(0, "utf8"));
-process.stdout.write(`[${inputs.map(replay).join(",")}]`);
+const rows = inputs.map(input =>
+  `{"live":${replay(structuredClone(input), false)},"restore":${replay(input, true)}}`);
+process.stdout.write(`[${rows.join(",")}]`);

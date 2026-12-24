@@ -8,7 +8,7 @@
 | 能替代 Python 遊戲伺服器嗎？ | Node.js 與本機 Worker 各自能完成 2、3、4 席對局，包含真人／AI 紅軍和兩方勝利。共享目標規則尚未通過，不能視為無差異替代。 |
 | 能刪掉 Python 嗎？ | 否。現有 Docker、macOS App、MCP、實體手把 Bridge、外部控制器及舊版驗證工具仍使用 Python。 |
 
-[逐案結果 parity.csv](parity.csv) · [194 個原版測試檔的對照索引 sources.csv](sources.csv) · [重跑程式](../../../tests/parity/) · [無 Python 對局證據與命令](../../../tests/parity/games/SUMMARY.md)
+[逐案結果 parity.csv](parity.csv) · [194 個原版測試檔的對照索引 sources.csv](sources.csv) · [重跑程式](../../../tests/parity/) · [無 Python 對局證據與命令](../../../tests/parity/games/SUMMARY.md) · [六局逐步紀錄](games/)
 
 ## 先修什麼
 
@@ -45,7 +45,7 @@ Python `83ed2f6e8dfee3bf34ef312326752f96dfb2d5a7` 是第一次 TypeScript 合併
 | 案例組 | 一致 | 有依據的刻意差異 | 不符 | 合計 |
 |---|---:|---:|---:|---:|
 | 即時回放（4 組 × 2 模式） | 8 | 0 | 0 | 8 |
-| 棋盤、購買、待選與反應 | 25 | 1 | 1 | 27 |
+| 棋盤、購買、待選與反應 | 37 | 1 | 1 | 39 |
 | 勝負與輪末 | 372 | 0 | 0 | 372 |
 | 行動牌 | 229 | 5 | 3 | 237 |
 | 奧援 | 130 | 23 | 1 | 154 |
@@ -53,13 +53,14 @@ Python `83ed2f6e8dfee3bf34ef312326752f96dfb2d5a7` 是第一次 TypeScript 合併
 | 事件與年代 | 126 | 0 | 0 | 126 |
 | AI | 51 | 7 | 3 | 61 |
 | HTTP、WebSocket（兩端） | 26 | 10 | 0 | 36 |
-| **合計** | **1,113** | **46** | **8** | **1,167** |
+| **合計** | **1,125** | **46** | **8** | **1,179** |
 
 一列是一個比較案例，可能包含多次操作，也可能重複觸發同一規則。`match`、`intentional`、`different` 分別對應上表前三欄。未驗證的範圍另列在下方和索引的 `scope_limit`，不算通過。不要用列數換算重寫完成率。
 
 - **回放**：比對 Python 實際抽取索引與洗牌排列。4 組共 185 個檢查點，分別在連續執行、逐步 JSON 還原時比對每席即時深拷貝、診斷視角及額外結果。刻意改錯副本的第 2 步，能定位 `[1].states.p1.turn`。隨機遊戲 ID 和選擇 ID 不比字面值。另用 `packages/engine/invariants.test.ts`、`packages/room/session.test.ts` 驗舊 ID、逾時、重連和私密選項；`__public__` 是全知診斷，不是玩家視圖。
 - **勝利**：60 個陣營、61 條條件各有 `exact` 和 `short`。含 22 條純計數、37 條指定地點、紅軍存活與臺灣壓制。另驗區域、缺地點、共享、共同勝者、末手瓦解、同時達標和第 20 輪。檢查結算次數及終局重試沒有重複發獎。這些是合成盤面，不代表每個陣營都從開局打到終局。
-- **規則**：比對 289 城鎮的鄰居、兩步可達集合、牆內判斷及 17 個地區別名。檢查兩種購買牌池、44 張結構化行動牌、9 種奧援共 17 種有效印刷組合，以及能力、反應、取消、棄牌、共享和排隊。按觸發條件選正反例，相同技能不逐一窮舉每個持有陣營。18 筆事件定義中，5 筆 `second_*` 不直接進入執行時牌池，另用指定事件驗證；`events/deck` 檢查 25 取 20 及「歲月靜好」。8 個年代均驗觸發門檻、作用範圍和生命週期。
+- **購買**：在 0 至 4 座軍火庫買「武裝集團＋武裝者＋宣傳家」，兩版依序扣 6、4、2、1、1 資金，均另扣 3 宣傳。非暴力陣營買武裝牌、印度研究分析室買其他旗幟牌、直接買內鬥或分神、常設牌售罄時，整批拒絕且牌區和各席盤面不變。
+- **規則**：棋盤、勝負、卡牌、奧援、陣營、事件與年代均比對連續操作及 TS 快照還原。比對 289 城鎮的鄰居、兩步可達集合、牆內判斷及 17 個地區別名。檢查兩種購買牌池、44 張結構化行動牌、9 種奧援共 17 種有效印刷組合，以及能力、反應、取消、棄牌、共享和排隊。按觸發條件選正反例，相同技能不逐一窮舉每個持有陣營。18 筆事件定義中，5 筆 `second_*` 不直接進入執行時牌池，另用指定事件驗證；`events/deck` 檢查 25 取 20 及「歲月靜好」。8 個年代均驗觸發門檻、作用範圍和生命週期。
 - **刻意差異**：常設牌庫存 0 歸還一張由 2 改為 1，拒絕無目標出牌不再添日誌，開局後鎖席（[先前記錄](../typescript-local/LOCAL_VALIDATION.md#差異與回復)）。`e2d161b` 修正 AI 強制棄牌；`2ce7958` 增加紅軍基地保留、同名席位辨識、特定換手及終局等待。CSV 每筆附具體案例。Worker 公開房間、SQLite 與 Alarm 屬新增功能，沒有計入舊版一致數。
 
 ## 實際對局與 Python 依賴
@@ -113,4 +114,4 @@ uv run --frozen python tests/parity/steps/run.py "$baseline" > "$out/steps.json"
 (cd "$baseline" && uv run --frozen python -m pytest -q scripts/tests/{test_all_victory_scopes,test_victory_round_wrap,test_all_era_trigger_scopes,test_event_multiplayer_outcomes,test_game_support_target_rules,test_build_entitlement_queue,test_batch_purchase,test_dissolve_target_cancel,test_pending_choice_board_action_guards,test_game_map_rules,test_red_army_ai_strategy,test_red_army_policy_scoring,test_reaction_timeout_and_privacy}.py)
 ```
 
-固定版本原有檢查：兩版 Python 回放各 4 項；上述原版選測 206 項通過。TypeScript 型別、245 項 Vitest、309 項 JavaScript、28 項 Worker、16 項 Node E2E、25 項 Worker E2E 通過。Node 另跳過僅適用 Worker 的 9 項公開大廳案例，已在 Worker 執行，不重複加總。Wrangler 僅 dry-run。
+固定版本原有檢查：兩版 Python 回放各 4 項；上述原版選測 206 項通過。TypeScript 型別、245 項 Vitest、309 項 JavaScript、28 項 Worker、16 項 Node E2E、25 項 Worker E2E 通過。Node 另跳過僅適用 Worker 的 9 項公開大廳案例，已在 Worker 執行，不重複加總。Wrangler 僅 dry-run。另在交付檢查時，`tests/worker/recovery.test.ts` 的請求限流案例曾有一次 `Missing dynamic request limit`，未修改測試或程式，整組重跑 28 項通過。原因未確定。

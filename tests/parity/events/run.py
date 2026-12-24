@@ -166,16 +166,20 @@ def brief(value):
     return text if len(text) <= 110 else text[:109] + '…'
 
 
-def row(t, actual):
+def row(t, runs):
     status = 'match'
-    evidence = f'{t.id} ({len(t.steps)} steps)'
+    evidence = f'{t.id} live+restore ({len(t.steps)} steps)'
     expected = observed = t.summary
-    if diff := first_diff(t.frames, actual):
+    for mode in ('live', 'restore'):
+        diff = first_diff(t.frames, runs[mode])
+        if not diff:
+            continue
         path, old, new = diff
         status = 'different'
         expected, observed = brief(old), brief(new)
         index = int(path[1:path.index(']')])
-        evidence = f'{t.id} step {index + 1} {brief(t.steps[index])}: {path.split("]", 1)[1].lstrip(".")}'
+        evidence = f'{t.id} {mode} step {index + 1} {brief(t.steps[index])}: {path.split("]", 1)[1].lstrip(".")}'
+        break
     mixin = t.method in ('play_card', 'resolve_pending_choice', 'cancel_pending_choice',
                          '_era_followup_target_choice_for_play_card', '_era_followup_discard_choice_for_play_card',
                          '_apply_era_play_card_effects')
