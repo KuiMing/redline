@@ -178,6 +178,42 @@ describe("Red Army decisions", () => {
     ]);
   });
 
+  it("uses the seat ID even when names collide and only accepts unambiguous legacy turns", () => {
+    const turn = { ...view, turn_phase: "event" };
+    const twins = { ...turn, players: [red, { id: "other", name: red.name }] };
+    expect(rank({ ...twins, current_player_id: "other" })).toEqual([]);
+    expect(rank({ ...twins, current_player_id: "red" })).toEqual([{ action: "advance" }]);
+    expect(rank({ ...turn, current_player_id: "red", current_player: "A" })).toEqual([{ action: "advance" }]);
+    expect(rank(twins)).toEqual([]);
+    expect(rank(turn)).toEqual([{ action: "advance" }]);
+    for (const current_player_id of ["missing", "", null, 1]) {
+      expect(rank({ ...turn, current_player_id })).toEqual([]);
+    }
+  });
+
+  it.each([{}, { current_player_id: "red" }])("respects special owners before ordinary turns %j", (ids) => {
+    const hk = { id: "hk", name: "HK", faction: "hong_kong" };
+    const turn = { ...view, ...ids, players: [red, hk] };
+    const relocating = { ...turn, hk_free_base_relocation: true, hk_base_relocation_player_id: "hk" };
+    expect(rank(relocating)).toEqual([]);
+    expect(candidates(relocating, "hk", factions, cards)).toEqual([{ action: "keep_hong_kong_base" }]);
+    const pending_choice = { player_id: "red", choice_id: "ch1", type: "reaction_choice" };
+    expect(rank({ ...relocating, pending_choice })).toEqual([
+      { action: "resolve_choice", choice_id: "ch1", index: 0 },
+    ]);
+    expect(rank({ ...relocating, pending_choice, game_phase: "finished" })).toEqual([]);
+    expect(rank({ ...relocating, pending_choice, winner: "HK" })).toEqual([]);
+    const bases = {
+      ...turn,
+      game_phase: "base_selection",
+      pending_base_choices: { hk: { resolved: { 臺北: ["臺北"] } } },
+    };
+    expect(rank(bases)).toEqual([]);
+    expect(candidates(bases, "hk", factions, cards)).toEqual([
+      { action: "set_base", label: "臺北", town: "臺北" },
+    ]);
+  });
+
   it("waits for others, stops after victory, and advances only the event phase", () => {
     expect(rank({ ...view, current_player: "A" })).toEqual([]);
     expect(rank({ ...view, players: [] })).toEqual([]);

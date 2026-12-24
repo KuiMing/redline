@@ -4,13 +4,13 @@ export const pads = ["L24801-00000001", "R24800-00000002"];
 const side = (id: string) => (id.startsWith("L") ? "left" : "right");
 
 // A Bridge v2 peer inside Playwright: no listening port, UDP, or hardware access.
-export function mockBridge() {
+export function mockBridge(devices = pads) {
   const clients = new Map<WebSocketRoute, string | null>();
   const owner = (id: string) => [...clients.keys()].find((client) => clients.get(client) === id);
 
   function publish() {
     for (const [socket, owned] of clients) {
-      const controllers = pads.map((id) => ({
+      const controllers = devices.map((id) => ({
         id,
         side: side(id),
         status: "active",
@@ -32,7 +32,7 @@ export function mockBridge() {
         const ok =
           type === "release" ||
           (type === "claim" &&
-            pads.includes(controller) &&
+            devices.includes(controller) &&
             (!owner(controller) || owner(controller) === socket));
         if (ok) clients.set(socket, type === "release" ? null : controller);
         socket.send(JSON.stringify({ type: "claim-result", v: 2, request: type, ok, controller }));

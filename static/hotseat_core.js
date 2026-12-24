@@ -162,6 +162,16 @@
 
   function phaseOf(state) { return String((state && state.game_phase) || '').toLowerCase(); }
 
+  /** 普通回合只認 ID。只有舊訊息未提供 ID 時，才用唯一匹配的姓名。 */
+  function currentPlayer(state) {
+    if (!state || !Array.isArray(state.players)) return null;
+    const byId = 'current_player_id' in state;
+    const current = byId ? state.current_player_id : state.current_player;
+    if (typeof current !== 'string' || !current) return null;
+    const matches = state.players.filter(p => p && (byId ? p.id : p.name) === current);
+    return matches.length === 1 && isId(matches[0].id) ? matches[0] : null;
+  }
+
   /**
    * 只讀伺服器 state：pending_choice 擁有者 ▸ 香港抗暴之戰免費遷移根據地（hk_base_relocation_player_id）
    * ▸ 選基地 ▸ 目前回合玩家。缺資料＝none（fail closed）。
@@ -185,11 +195,7 @@
       const pick = pending.find(id => localIds.includes(id)) || pending[0];
       if (pick) return describe('base_selection', players.find(p => p.id === pick));
     }
-    if (typeof state.current_player === 'string' && state.current_player) {
-      const matches = players.filter(p => p.name === state.current_player);
-      if (matches.length === 1) return describe('current_player', matches[0]);
-    }
-    return none;
+    return describe('current_player', currentPlayer(state));
   }
 
   /**
@@ -679,7 +685,7 @@
   return {
     STORE_KEY, SESSION_KEY, MAX_SEATS, CODENAMES, seatCodename, nextSeatCodename, orphanSeatId, codenameRenames,
     isControllerId, normalizeStore, seatsFor, findSeat, firstSeat, restartCarryover, seatForController, addSeat, bindController, unbindController,
-    isHotSeatGame, normalizeSession, confirmSession, lockSession, authoritativeActor, decide, masked, aiPublicView, aiLineText,
+    isHotSeatGame, normalizeSession, confirmSession, lockSession, currentPlayer, authoritativeActor, decide, masked, aiPublicView, aiLineText,
     aiNextLocalSeat, aiAckControllers, aiAckConfirm,
     confirmVerdict, allowsInput, bindableControllers, bindingLost, handoffTitle, reasonText,
     seatControllerStatus, controllerDisplayNames, controllerNames, seatJoyStatus, controllerChoices, withLocalOwners, lobbySeats, decideLobby, sequentialLobby, lobbyInput, lobbyEntersSelection, lobbyListeners, listenerSwitchTarget, claimTarget, switchSession, lobbyPrompt,

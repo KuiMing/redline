@@ -190,6 +190,7 @@ export class LobbyService {
   private readonly rooms = new Map<string, Room>();
   private readonly requests = new Map<string, { room: Room; request: CreateRequest }>();
   private readonly options = new Map<string, FactionChoice>();
+  private readonly redBase: string | undefined;
   private readonly onStart: (start: StartGame) => void;
   private readonly fixedGameId: string | undefined;
 
@@ -207,6 +208,8 @@ export class LobbyService {
         this.options.set(option.id, { category: category.id, towns, variants });
       }
     }
+    const redTowns = this.options.get("red_army")?.towns;
+    if (redTowns?.size === 1) this.redBase = [...redTowns][0];
   }
 
   authorize(gameId: string, playerId: string, token: string): boolean {
@@ -228,6 +231,13 @@ export class LobbyService {
     const previous = active && this.requests.get(active.key);
     if (previous && previous.room.id !== room.id && this.isCurrent(previous.request)) {
       throw new Error("Create request belongs to another room");
+    }
+    if (!room.started) {
+      for (const seat of room.seats) {
+        if (!this.redBaseConflict(seat.factionId, seat.base)) continue;
+        seat.base = null;
+        seat.ready = false;
+      }
     }
     this.forget(room.id);
     this.addRoom(room, active);
@@ -341,6 +351,12 @@ export class LobbyService {
     return createResponse(room);
   }
 
+  private redBaseConflict(factionId: string | null, base: string | null) {
+    if (factionId !== "red_army" && base === this.redBase) {
+      return { error: `${base}是紅軍唯一的起始基地，請選擇其他城鎮` };
+    }
+  }
+
   private choose(room: Room, seat: Seat, payload: Payload): Payload {
     const id = payload.faction_id;
     const base = payload.base_name || null;
@@ -362,6 +378,8 @@ export class LobbyService {
     if (taken) return { error: "Faction category already taken" };
     if (base !== null) {
       if (typeof base !== "string" || !option?.towns.has(base)) return { error: "Invalid base option" };
+      const conflict = this.redBaseConflict(id, base);
+      if (conflict) return conflict;
       if (room.seats.some((s) => s !== seat && s.base === base)) return { error: "Base already taken" };
     }
     seat.factionId = id;
@@ -391,8 +409,14 @@ export class LobbyService {
       roster.push([aiPlayerId, "AI 紅軍"]);
       factions[aiPlayerId] = "red_army";
     }
-    for (const [playerId, town] of Object.entries(bases)) {
-      const variant = this.options.get(factions[playerId])?.variants.get(town);
+    for (const [playerId, faction] of Object.entries(factions)) {
+      // Reserve the fixed town before the engine computes deferred choices in seat order.
+      if (faction === "red_army" && this.redBase) bases[playerId] ??= this.redBase;
+      const town = bases[playerId];
+      if (!town) continue;
+      const conflict = this.redBaseConflict(faction, town);
+      if (conflict) return conflict;
+      const variant = this.options.get(faction)?.variants.get(town);
       if (variant) factions[playerId] = variant;
     }
     this.onStart({ gameId: room.id, players: roster, factions, bases, marketMode: market_mode, aiPlayerId });

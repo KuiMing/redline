@@ -45,6 +45,15 @@ function owned(player: Player) {
 
 const ids = (cards: Card[]) => cards.map((c) => c.cardInstanceId);
 
+test("only player projections add a turn ID to the replay state", () => {
+  const game = start();
+  expect(game.state()).not.toHaveProperty("current_player_id");
+  for (const { id } of game.players) {
+    expect(game.state(id)).not.toHaveProperty("current_player_id");
+    expect(game.project(id)).toMatchObject({ current_player: "Actor", current_player_id: "a" });
+  }
+});
+
 test("three-player settlement discards only the selected copy, then resumes the next player's choice", () => {
   let game = start("all_cards");
   expect(game.current_event.name).toBe("紅軍權貴出逃");

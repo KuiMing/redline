@@ -717,7 +717,7 @@ function updateStatusPanel() {
     // 玩家名稱字色＝其陣營色（2026-07-18 使用者需求）；注意 currentPlayerFaction() 回傳的是
     // 「觀看者自己」的陣營（mapPlayerId），這裡顯示的名字是「當前行動玩家」，必須用該玩家
     // 自己的陣營查色，否則在對手回合會染成觀看者的顏色（20 回合自動桌測發現的 bug）。
-    const curPlayer = (lastGameState?.players || []).find(p => p.name === curName);
+    const curPlayer = RedlineHotSeatCore.currentPlayer(lastGameState);
     const color = curPlayer ? factionCampColor(curPlayer.faction) : null;
     currentPlayerEl.style.color = color || '';
   }
@@ -909,13 +909,12 @@ function currentPlayerFaction() {
 }
 
 function canActFromTown(townName) {
-  return playerOwnsTown(townName) || playerHasSharedAccessToTown(townName);
+  return !!mapPlayerId && RedlineHotSeatCore.currentPlayer(lastGameState)?.id === mapPlayerId &&
+    (playerOwnsTown(townName) || playerHasSharedAccessToTown(townName));
 }
 
 function playerOwnsTown(townName) {
-  if (!lastGameState || !lastGameState.map || !lastGameState.map.towns) return false;
-  const entries = lastGameState.map.towns[townName] || [];
-  return entries.some(entry => entry.player === currentPlayerName() && (entry.count || 0) > 0);
+  return (currentPlayerState()?.orgs?.[townName] || 0) > 0;
 }
 
 function playerHasSharedAccessToTown(townName) {
@@ -947,12 +946,10 @@ function labelTextForTown(townName) {
 }
 
 function sharedDissolveTargetForTown(townName) {
-  if (!playerHasSharedAccessToTown(townName)) return null;
-  const owner = actualTownOwnerName(townName);
-  if (!owner || owner === currentPlayerName()) return null;
-  const ownerPlayer = (lastGameState?.players || []).find(player => player.name === owner);
-  if (ownerPlayer?.base === townName && ownerPlayer?.faction !== 'red_army') return null;
-  return owner;
+  if (!canActFromTown(townName) || playerOwnsTown(townName)) return null;
+  const owner = lastGameState.players.find(player => player.orgs?.[townName] > 0);
+  if (!owner || (owner.base === townName && owner.faction !== 'red_army')) return null;
+  return owner.name;
 }
 
 function movementOptionsForTown(townName) {
@@ -989,8 +986,6 @@ function currentPlayerState() {
 // 伺服器只對「目前行動玩家」的視角投影 legal_organization_moves；該玩家可行動的起點
 // （自己的組織或共享存取）即使合法移動集合為空也屬權威範圍。
 function movementProjectionAuthoritativeForTown(townName) {
-  const viewer = currentPlayerState();
-  if (!viewer || viewer.name !== currentPlayerName()) return false;
   return canActFromTown(townName);
 }
 

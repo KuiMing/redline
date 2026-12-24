@@ -941,7 +941,7 @@
   function stickHoldKey() {
     const s = window.lastGameState || {};
     const choice = s.pending_choice ? s.pending_choice.choice_id ?? null : null;
-    return JSON.stringify([ctl.inputKey, ctl.binding.owned, currentScope().id, s.current_player ?? null, choice]);
+    return JSON.stringify([ctl.inputKey, ctl.binding.owned, currentScope().id, s.current_player_id ?? s.current_player ?? null, choice]);
   }
 
   /** 每一筆已接受的 frame：更新 release gate 與長按累積；回傳要照常 dispatch 的 action（長按的 STICK press 不 dispatch）。 */

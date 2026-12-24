@@ -53,13 +53,13 @@ export async function ready(page: Page, index: number) {
   await page.locator("#toggleReadyBtn").click();
 }
 
-export async function startGame(browser: Browser, url: string, count: number, market: string, ai = false) {
+export async function startGame(browser: Browser, url: string, count: number, market: string, ai = false, names: string[] = []) {
   const host = await openPage(browser, url);
   await host.locator(ai ? "#sfCreateAi" : "#sfCreateHuman").click();
   await host.locator(`[data-sf-market="${market}"]`).click();
   await host.locator('[data-sf-control="computer"]').click();
   await host.locator("#sfContinueBtn").click();
-  await host.locator("#playerName").fill("P1");
+  await host.locator("#playerName").fill(names[0] ?? "P1");
   await host.locator("#createRoomBtn").click();
   await host.locator("#factionPicker").waitFor();
   const code = await host.evaluate<string>("window.RedlineSession.current().gameId");
@@ -70,7 +70,7 @@ export async function startGame(browser: Browser, url: string, count: number, ma
     const guest = await openPage(browser, url);
     await guest.locator("#sfRoomCode").fill(code);
     await guest.locator("#sfJoinBtn").click();
-    await guest.locator("#playerName").fill(`P${i + 1}`);
+    await guest.locator("#playerName").fill(names[i] ?? `P${i + 1}`);
     await guest.locator("#joinRoomBtn").click();
     await ready(guest, i);
     pages.push(guest);

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { mockBridge, pads } from "./bridge.ts";
 import {
@@ -104,8 +104,126 @@ describe("unmodified browser client", () => {
       expect(await seat(page)).toBe(id);
       expect(await page.locator("#roomId").inputValue()).toBe(code);
       await back.click({ trial: true });
+      await page.reload();
+      await page.locator("#factionPicker").waitFor();
+      expect(await seat(page)).toBe(id);
     }
   }, 30_000);
+
+  async function createRoom(ai = false) {
+    const page = await openPage(browser, server.url);
+    await page.click(ai ? "#sfCreateAi" : "#sfCreateHuman");
+    await page.click("#sfContinueBtn");
+    await page.click("#createRoomBtn");
+    await page.locator("#factionPicker").waitFor();
+    return page;
+  }
+
+  const choose = (page: Page, group: string, name: string) =>
+    page.locator(group).getByRole("button", { name, exact: true }).click();
+
+  async function liberalBase(page: Page) {
+    await choose(page, "#factionList", "反賊");
+    await choose(page, "#factionVariantList", "自由派");
+    const beijing = page.locator('[data-base-town="北京"]');
+    expect(await beijing.isDisabled()).toBe(true);
+    expect(await beijing.getAttribute("title")).toContain("紅軍");
+    expect(await page.isEnabled("#confirmFactionBtn")).toBe(false);
+    await page.click('[data-base-town="丹東"]');
+    await page.click("#confirmFactionBtn");
+    await page.click("#toggleReadyBtn");
+  }
+
+  test("reserves Beijing for the AI before a liberal player confirms", async () => {
+    const page = await createRoom(true);
+    const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
+      .map(entry => new URL(entry.name)).filter(url => url.search === "?v=player-progress-1").map(url => url.pathname));
+    expect(scripts).toEqual(expect.arrayContaining(["/static/app.js", "/static/hotseat_core.js", "/static/controller_ui.js"]));
+    if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js");
+    await liberalBase(page);
+    await page.click("#startGameBtn:enabled");
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await page.waitForFunction(() => window.lastGameState?.game_phase);
+      const state = await view(page);
+      expect(state.game_phase).toBe("main");
+      expect(state.players).toMatchObject([
+        { faction: "liberals", base: "丹東" }, { faction: "red_army", base: "北京" },
+      ]);
+      expect(state).toMatchObject({ pending_base_choices: {} });
+    }
+  }, 30_000);
+
+  test("changing faction requires a fresh variant and submits the displayed base only", async () => {
+    const page = await createRoom();
+    await ready(page, 0);
+    await page.locator("#lobbyRoster .self.ready").waitFor();
+    const submissions: unknown[] = [];
+    page.on("request", req => {
+      if (new URL(req.url()).pathname === "/choose-faction") {
+        const { faction_id, base_name } = req.postDataJSON();
+        submissions.push({ faction_id, base_name });
+      }
+    });
+    await page.click("#openFactionPickerBtn");
+    await choose(page, "#factionList", "臺灣");
+    const confirm = page.locator("#confirmFactionBtn");
+    expect(await confirm.isEnabled()).toBe(false);
+    expect(await page.innerText("#factionPickerInfo")).toContain("路線");
+    await choose(page, "#factionVariantList", "藍線");
+    expect(await confirm.isEnabled()).toBe(true);
+    await page.click("#closeFactionPickerBtn");
+    await page.click("#openFactionPickerBtn");
+    expect(await page.innerText("#factionPickerInfo")).toContain("北京");
+    await choose(page, "#factionList", "反賊");
+    await choose(page, "#factionVariantList", "自由派");
+    expect(await confirm.isEnabled()).toBe(false);
+    await choose(page, "#factionList", "臺灣");
+    await page.waitForResponse(r => new URL(r.url()).pathname.startsWith("/lobby/"));
+    expect(await confirm.isEnabled()).toBe(false);
+    expect(submissions).toEqual([]);
+    await choose(page, "#factionVariantList", "綠線");
+    expect(await page.innerText("#factionPickerInfo")).toContain("臺北");
+    await confirm.click();
+    await page.locator("#factionPicker").waitFor({ state: "hidden" });
+    expect(submissions).toEqual([{ faction_id: "taiwan_green", base_name: "臺北" }]);
+    await page.locator("#lobbyRoster .self", { hasText: "臺北" }).waitFor();
+  }, 30_000);
+
+  test("an occupied draft base cannot be confirmed after a lobby refresh", async () => {
+    const host = await createRoom(true);
+    await choose(host, "#factionList", "蒙古");
+    await host.click('[data-base-town="東京"]');
+    expect(await host.isEnabled("#confirmFactionBtn")).toBe(true);
+    const guest = await openPage(browser, server.url);
+    await guest.fill("#sfRoomCode", await host.inputValue("#roomId"));
+    await guest.click("#sfJoinBtn");
+    await guest.fill("#playerName", "second");
+    await guest.click("#joinRoomBtn");
+    await ready(guest, 2);
+    await host.locator('#factionBaseList [data-base-town="東京"]:disabled').waitFor();
+    expect(await host.isEnabled("#confirmFactionBtn")).toBe(false);
+    expect(await host.innerText("#factionPickerInfo")).toContain("重新選擇");
+    await host.click('[data-base-town="紐約"]');
+    await host.click("#confirmFactionBtn");
+    await host.locator("#lobbyRoster .self", { hasText: "紐約" }).waitFor();
+  }, 30_000);
+
+  test("same-name players have distinct turn controls after handoff and reload", async () => {
+    const game = await startGame(browser, server.url, 2, "sample_53", false, ["Sam", "Sam"]);
+    const [host, guest] = game.pages;
+    await settle(game);
+    expect(await host.isEnabled("#advanceStepBtn")).toBe(false);
+    expect(await guest.isEnabled("#advanceStepBtn")).toBe(true);
+    await dismissAnnouncements(guest);
+    await act(game.pages, guest, () => guest.click("#advanceStepBtn"));
+    await settle(game);
+    await host.reload();
+    await host.waitForFunction(() => window.lastGameState?.game_phase === "main");
+    expect((await view(host)).current_player_id).toBe(await seat(host));
+    expect(await host.isEnabled("#advanceStepBtn")).toBe(true);
+    expect(await guest.isEnabled("#advanceStepBtn")).toBe(false);
+  }, 45_000);
 
   test("two players play, reload, hand off and finish all 20 rounds", async () => {
     const game = await startGame(browser, server.url, 2, "sample_53");
@@ -229,8 +347,8 @@ describe("unmodified browser client", () => {
     checkHands(next, await seat(player));
   }, 60_000);
 
-  test("mock Bridge pairs two Joy-Cons and keeps the hand masked until the new seat confirms", async () => {
-    const bridge = mockBridge();
+  async function pairedLobby(controllers: string[]) {
+    const bridge = mockBridge(controllers);
     const page = await openPage(browser, server.url, bridge.connect);
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) bridge.reset();
@@ -238,17 +356,40 @@ describe("unmodified browser client", () => {
     await page.locator("#sfCreateHuman").click();
     await page.locator('[data-sf-control="joycon"]').click();
     await page.waitForFunction(
-      () => window.RedlineStartFlow.getState().listeners.filter((l) => l.owned).length === 2,
+      (count) => window.RedlineStartFlow.getState().listeners.filter((l) => l.owned).length === count,
+      controllers.length,
     );
-    for (const pad of pads) {
+    for (const pad of controllers) {
       bridge.press(pad, "SL+SR");
       await page.waitForFunction((id) => window.RedlineStartFlow.getState().paired.includes(id), pad);
     }
-    await page.waitForFunction((id) => window.RedlineController.getState().controller.owned === id, pads[0]);
+    await page.waitForFunction((id) => window.RedlineController.getState().controller.owned === id, controllers[0]);
     await page.locator("#sfContinueBtn").click();
     await page.locator("#factionPicker").waitFor();
     const seats = await page.evaluate(() => window.RedlineHotSeat.getState().seats);
-    expect(seats.map((s) => s.controller)).toEqual(pads);
+    expect(seats.map((s) => s.controller)).toEqual(controllers);
+    return { page, bridge, seats };
+  }
+
+  test("mock Bridge reserves Beijing for the fourth local seat and hands back to the host", async () => {
+    const { page, seats } = await pairedLobby([...pads, "L24802-00000003", "R24803-00000004"]);
+    for (const [index, player] of seats.entries()) {
+      await page.waitForFunction(
+        id => window.RedlineSession?.current().playerId === id &&
+          window.RedlineHotSeat?.getState().controllerOwner.seat === id,
+        player.player_id,
+      );
+      if (index === 0) await liberalBase(page);
+      else await ready(page, index === 3 ? 0 : index);
+    }
+    await page.waitForFunction(id => window.RedlineSession?.current().playerId === id, seats[0].player_id);
+    await page.click("#startGameBtn:enabled");
+    await page.waitForFunction(() => window.lastGameState?.game_phase === "main");
+    expect((await view(page)).players[3]).toMatchObject({ faction: "red_army", base: "北京" });
+  }, 90_000);
+
+  test("mock Bridge pairs two Joy-Cons and keeps the hand masked until the new seat confirms", async () => {
+    const { page, bridge, seats } = await pairedLobby(pads);
     for (const [index, player] of seats.entries()) {
       await page.waitForFunction(
         (id) =>

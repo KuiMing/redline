@@ -153,6 +153,53 @@ test('一支 Joy-Con 只能綁一個本機席位；不合法 id 拒絕', () => {
   assert.equal(H.seatsFor(H.unbindController(ok.store, G, 'p-hk'), G)[1].controller, null);
 });
 
+test('普通回合只在舊訊息缺少 ID 且姓名唯一時才用姓名；無效 ID 不回退', () => {
+  const legacy = state();
+  assert.equal(H.currentPlayer(legacy), legacy.players[0]);
+  assert.equal(H.currentPlayer({ ...legacy, current_player_id: 'p-hk' }), legacy.players[1]);
+  assert.equal(H.currentPlayer(null), null);
+  assert.equal(H.currentPlayer({ error: 'Game not ready' }), null);
+  for (const current_player_id of ['p-gone', '', null, 1]) {
+    const invalid = { ...legacy, current_player_id };
+    assert.equal(H.currentPlayer(invalid), null);
+    assert.equal(H.authoritativeActor(invalid).kind, 'none');
+  }
+});
+
+test('同名玩家按 ID 交棒，缺少 ID 時不猜測下一席', () => {
+  const players = state().players.map(p => ({ ...p, name: 'Sam' }));
+  const legacy = state({ players, current_player: 'Sam' });
+  const ctx = { store: boundStore(), gameId: G, connectedSeatId: 'p-tw', session: H.confirmSession(G, 'p-tw') };
+  const first = { ...legacy, current_player_id: 'p-tw' };
+  const second = { ...legacy, current_player_id: 'p-hk' };
+  assert.equal(H.decide({ ...ctx, state: first }).view, 'open');
+  assert.equal(H.currentPlayer(second), players[1]);
+  const next = H.decide({ ...ctx, state: second });
+  assert.equal(next.view, 'handoff');
+  assert.equal(next.seat.player_id, 'p-hk');
+  assert.equal(H.confirmVerdict({ verdict: next, owned: L1, action: A }).ok, false);
+  assert.equal(H.confirmVerdict({ verdict: next, owned: R1, action: A }).ok, true);
+  const confirmed = { ...ctx, state: second, session: H.confirmSession(G, 'p-hk') };
+  assert.equal(H.decide(confirmed).view, 'reconnect');
+  assert.equal(H.decide({ ...confirmed, connectedSeatId: 'p-hk' }).view, 'open');
+  assert.equal(H.currentPlayer(legacy), null);
+  assert.equal(H.decide({ ...ctx, state: legacy }).view, 'waiting');
+});
+
+test('新舊訊息都先判斷勝負、待選、香港遷移及選址，再看普通回合', () => {
+  const local = ['p-tw', 'p-hk'];
+  for (const ids of [{}, { current_player_id: 'p-tw' }]) {
+    const base = state({ ...ids, game_phase: 'base_selection', pending_base_choices: { 'p-red': {}, 'p-hk': {} } });
+    const hk = { ...base, hk_free_base_relocation: true, hk_base_relocation_player_id: 'p-hk' };
+    const choice = { ...hk, pending_choice: { player_id: 'p-red' } };
+    assert.equal(H.authoritativeActor(base, local).playerId, 'p-hk');
+    assert.equal(H.authoritativeActor(hk, local).kind, 'hk_base_relocation');
+    assert.equal(H.authoritativeActor(choice, local).playerId, 'p-red');
+    assert.equal(H.authoritativeActor({ ...choice, winner: '紅軍' }, local).kind, 'finished');
+    assert.equal(H.authoritativeActor({ ...choice, game_phase: 'finished' }, local).kind, 'finished');
+  }
+});
+
 test('權威行動者：pending_choice 擁有者優先於目前回合玩家；只用 server state', () => {
   assert.deepEqual(H.authoritativeActor(state(), ['p-tw', 'p-hk']), { kind: 'current_player', playerId: 'p-tw', name: '臺灣玩家', faction: 'taiwan_green' });
   const choice = state({ current_player: '臺灣玩家', pending_choice: { player_id: 'p-hk', choice_id: 'c1' } });
@@ -875,6 +922,22 @@ function seqLobby(n, done = 0, extra = {}) {
   return { players, host_id: 'p-1', factions, ready, started: false, control_mode: 'joycon', joycon_count: n, ai_red_army: true, ...extra };
 }
 const seqTurn = (n, done) => H.sequentialLobby({ lobby: seqLobby(n, done), store: seqStore(n), gameId: G });
+
+test('逐棒：舊房取消衝突席位的準備後，P4 交回該席改選，其他人不必重選', () => {
+  const store = seqStore(4);
+  const lobby = seqLobby(4, 3, {
+    ai_red_army: false,
+    factions: { 'p-1': 'liberals', 'p-2': 'taiwan_green', 'p-3': 'manchuria' },
+    bases: { 'p-2': '臺北', 'p-3': '東京' },
+    ready: { 'p-1': false, 'p-2': true, 'p-3': true },
+  });
+  const verdict = H.decideLobby({ lobby, store, gameId: G, connectedSeatId: 'p-4' });
+  assert.equal(verdict.view, 'lobby-handoff');
+  assert.equal(verdict.sequential.turn, 'p-1');
+  lobby.bases['p-1'] = '丹東';
+  lobby.ready['p-1'] = true;
+  assert.equal(H.sequentialLobby({ lobby, store, gameId: G }).turn, 'p-4');
+});
 
 test('逐棒：依 P1→P2→P3→P4 順序輪到第一位尚未選好陣營並準備者；全部完成後交回房主 P1 啟動', () => {
   for (const n of [2, 3, 4]) {

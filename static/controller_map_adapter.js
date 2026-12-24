@@ -25,8 +25,7 @@
   function currentModel() {
     const state = lastGameState;
     const hasState = !!(state && !state.error && state.map && state.map.towns && mapPlayerId);
-    const viewer = hasState ? (state.players || []).find(p => p.id === mapPlayerId) : null;
-    const viewerCanAct = !!viewer && viewer.name === currentPlayerName();
+    const viewerCanAct = hasState && RedlineHotSeatCore.currentPlayer(state)?.id === mapPlayerId;
     const highlight = supportChoiceHighlight && supportChoiceHighlight.mode === 'support-targets'
       ? supportChoiceHighlight : null;
     const originTowns = viewerCanAct ? currentVisible.filter(name => canActFromTown(name)) : [];

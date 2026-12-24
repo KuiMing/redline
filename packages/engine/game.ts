@@ -5189,7 +5189,7 @@ export class Game extends CardPlayMixin {
       choice.choice_id = null;
       if (choice.type !== "reaction_choice") choice.prompt = "等待其他玩家完成選擇。";
     }
-    return view;
+    return { ...view, current_player_id: this.current_player().id };
   }
 
   state(viewer_player_id: string | null = null) {

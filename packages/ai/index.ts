@@ -129,7 +129,7 @@ export function candidates(
   factionCatalog: Data,
   cardCatalog: Data,
 ): WireAction[] {
-  if (state.game_phase === "finished") return [];
+  if (state.winner || state.game_phase === "finished") return [];
   const players: Player[] = state.players ?? [];
   const opponents = assess(players.filter((player) => player.id !== playerId));
   const pending = state.pending_choice;
@@ -140,7 +140,11 @@ export function candidates(
   }
 
   const me = players.find((player) => player.id === playerId);
-  if (!me || me.name !== state.current_player) return [];
+  if (!me) return [];
+  if (state.hk_free_base_relocation) {
+    if (state.hk_base_relocation_player_id !== playerId || me.faction !== "hong_kong") return [];
+    return [{ action: "keep_hong_kong_base" }];
+  }
   if (state.game_phase === "base_selection") {
     const resolved: Record<string, string[]> = state.pending_base_choices?.[playerId]?.resolved ?? {};
     for (const [label, towns] of Object.entries(resolved)) {
@@ -148,7 +152,12 @@ export function candidates(
     }
     return [];
   }
-  if (state.hk_free_base_relocation && me.faction === "hong_kong") return [{ action: "keep_hong_kong_base" }];
+
+  const byId = "current_player_id" in state;
+  const current = byId ? state.current_player_id : state.current_player;
+  if (typeof current !== "string" || !current) return [];
+  const matches = players.filter((player) => (byId ? player.id : player.name) === current);
+  if (matches.length !== 1 || matches[0] !== me) return [];
   if (state.turn_phase === "event") return [{ action: "advance" }];
 
   const actions: ScoredAction[] = [];

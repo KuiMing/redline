@@ -3,6 +3,7 @@ import factions from "../../data/factions/all_faction.integrated.v2.json" with {
 import map from "../../data/map.json" with { type: "json" };
 import { LobbyService, publicSummary, type LobbySave, type StartGame } from "./lobby.ts";
 import { buildPresentation } from "./presentation.ts";
+import { Session } from "./session.ts";
 
 const presentation = buildPresentation({
   factions: JSON.stringify(factions),
@@ -161,7 +162,7 @@ describe("single-room persistence", () => {
     expect(game_id).toBe(fixedId);
     const guest = join("Guest", "phone");
     join("Third", "phone");
-    ready(guest, "liberals", "北京");
+    ready(guest, "liberals", "丹東");
     const restored = restart(lobby.save(game_id)!);
     expect(restored.authorize(game_id, host.player_id, host.resume_token)).toBe(true);
     expect(restored.authorize(game_id, guest.player_id, guest.resume_token)).toBe(true);
@@ -184,7 +185,7 @@ describe("single-room persistence", () => {
     expect(restored.handle("/resume", guest)).toMatchObject({
       ...guest,
       faction_id: "liberals",
-      base: "北京",
+      base: "丹東",
     });
     expect(restored.getLobby(game_id)).toEqual(state());
   });
@@ -232,6 +233,49 @@ describe("single-room persistence", () => {
     expect(restored.handle("/create", request)).toEqual({ error: "Game already exists" });
     expect(restored.save(other.game_id)).toBeUndefined();
     expect(restored.getLobby(game_id)).toEqual(state());
+  });
+
+  it("repairs only the conflicting seat in an old four-controller lobby and lets all four launch", () => {
+    const { lobby, game_id, host, join, choose, ready, state, post, onStart } = setup(
+      { ...request, control_mode: "joycon", joycon_count: 4 },
+      fixedId,
+    );
+    const second = join("P2"),
+      third = join("P3"),
+      last = join("P4");
+    expect(choose(host, "liberals").success).toBe(true);
+    ready(second, "taiwan_green", "臺北");
+    ready(third, "manchuria", "東京");
+    const expected = lobby.save(game_id)!;
+    const legacy = structuredClone(expected);
+    legacy.room.seats[0].base = "北京";
+    legacy.room.seats[0].ready = true;
+
+    lobby.restore(legacy);
+    expect(lobby.save(game_id)).toEqual(expected);
+    expect(post("/resume", host)).toMatchObject({ faction_id: "liberals", base: null, started: false });
+    expect(state().required_faction_by_player).toEqual({ [last.player_id]: "red_army" });
+    lobby.restore(lobby.save(game_id)!);
+    expect(lobby.save(game_id)).toEqual(expected);
+
+    ready(host, "liberals", "丹東");
+    ready(last, "red_army", "北京");
+    expect(post("/start", host).success).toBe(true);
+    const { game } = Session.start(onStart.mock.calls[0][0], presentation, vi.fn());
+    expect(game.game_phase).toBe("main");
+    expect(game.players.map((player) => player.base)).toEqual(["丹東", "臺北", "東京", "北京"]);
+  });
+
+  it("leaves a conflicting pre-fix save untouched once the game has started", () => {
+    const { lobby, game_id, host, ready, post, onStart } = setup({ ai_red_army: true }, fixedId);
+    ready(host, "liberals", "丹東");
+    expect(post("/start", host).success).toBe(true);
+    const legacy = lobby.save(game_id)!;
+    legacy.room.seats[0].base = "北京";
+    const running = restart(legacy, onStart);
+    expect(running.handle("/start", host)).toEqual({ success: true, reused: true });
+    expect(running.save(game_id)).toEqual(legacy);
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
   it("restores ready and started rooms without starting the game twice", () => {
@@ -317,7 +361,7 @@ describe("join, resume and authentication", () => {
   it("renames in place with the token, preserves choices and ready, and resumes by original device", () => {
     const { join, ready, post, state, game_id } = setup();
     const guest = join("Guest", "phone");
-    ready(guest, "liberals", "北京");
+    ready(guest, "liberals", "丹東");
     expect(post("/join", { ...guest, name: " Bob ", device_id: "laptop" }).resumed).toBe(true);
     expect(state().ready).toMatchObject({ [guest.player_id]: true });
     const resume = { game_id: ` ${game_id} `, player_id: guest.player_id };
@@ -330,7 +374,7 @@ describe("join, resume and authentication", () => {
       started: false,
       name: "Bob",
       faction_id: "liberals",
-      base: "北京",
+      base: "丹東",
     });
     expect(post("/resume", { ...guest, player_id: "unknown" })).toEqual({
       error: "Player not found in lobby",
@@ -371,6 +415,91 @@ describe("join, resume and authentication", () => {
 });
 
 describe("faction selection and start", () => {
+  it("reserves only the sole town in Red's resolved starting options", () => {
+    const { lobby, host, ready, game_id } = setup({ ai_red_army: true });
+    ready(host, "liberals", "丹東");
+    const saved = lobby.save(game_id)!;
+    const data = structuredClone(presentation);
+    const red = data.factions.categories.find((c) => c.id === "red_army")!.options[0];
+    red.base_resolved = { pool: ["丹東"] };
+    const single = new LobbyService(data, vi.fn());
+    single.restore(saved);
+    expect(single.getLobby(game_id).bases).toEqual({});
+    red.base_resolved.pool.push("北京");
+    const multiple = new LobbyService(data, vi.fn());
+    multiple.restore(saved);
+    expect(multiple.save(game_id)).toEqual(saved);
+  });
+
+  it("reserves Beijing before and after AI toggles without changing a ready seat", () => {
+    const { host, choose, ready, state, post, onStart } = setup();
+    ready(host, "hong_kong", "香港城");
+    for (const enabled of [false, true, false]) {
+      expect(post("/ai-red-army", { ...host, enabled }).success).toBe(true);
+      const before = state();
+      expect(choose(host, "liberals", "北京").error).toMatch(/北京.*紅軍/);
+      expect(state()).toEqual(before);
+    }
+    ready(host, "liberals", "丹東");
+    expect(post("/ai-red-army", { ...host, enabled: true }).success).toBe(true);
+    expect(post("/start", host).success).toBe(true);
+    expect(onStart.mock.calls[0][0].bases[host.player_id]).toBe("丹東");
+  });
+
+  it("rejects Beijing in a solo AI room, then launches with both bases after a valid retry", () => {
+    const { host, choose, ready, post, onStart } = setup({ ai_red_army: true });
+    expect(choose(host, "liberals", "北京")).toEqual({ error: expect.stringMatching(/北京.*紅軍/) });
+    ready(host, "liberals", "丹東");
+    expect(post("/start", host).success).toBe(true);
+    const { game } = Session.start(onStart.mock.calls[0][0], presentation, vi.fn());
+    expect(game.game_phase).toBe("main");
+    expect(game.pending_base_choices).toEqual({});
+    expect(game.players[1]).toMatchObject({ faction_id: "red_army", base: "北京" });
+  });
+
+  it("keeps Beijing reserved when a human picks Red first, even with no explicit base", () => {
+    const { host, join, ready, choose, post } = setup();
+    const guest = join("Guest");
+    ready(host, "red_army");
+    expect(choose(guest, "liberals", "北京").error).toMatch(/北京.*紅軍/);
+    ready(host, "red_army", "北京");
+    expect(choose(guest, "liberals", "北京").error).toMatch(/北京.*紅軍/);
+    ready(guest, "liberals", "丹東");
+    expect(post("/start", host).success).toBe(true);
+  });
+
+  it.each([false, true])("protects Red when an earlier seat defers its base (AI: %s)", (ai_red_army) => {
+    const { host, join, ready, post, state, onStart } = setup({ ai_red_army });
+    ready(host, "liberals");
+    if (!ai_red_army) ready(join("Guest"), "red_army");
+    expect(post("/start", host).success).toBe(true);
+    expect(state().bases).toEqual({});
+    const session = Session.start(onStart.mock.calls[0][0], presentation, vi.fn());
+    const pending = session.game.pending_base_choices;
+    expect(Object.keys(pending)).toEqual([host.player_id]);
+    expect(Object.values(pending[host.player_id].resolved).flat()).not.toContain("北京");
+    const send = vi.fn();
+    const client = session.connect(host.player_id, send)!;
+    client.message({ action: "set_base", label: "任意牆內城鎮", town: "北京" });
+    expect(send.mock.lastCall![0].error).toBe("Invalid base choice");
+    expect(session.revision).toBe(0);
+    client.message({ action: "set_base", label: "任意牆內城鎮", town: "三亞" });
+    expect(send.mock.lastCall![0].error).toBeUndefined();
+    expect(session.game.game_phase).toBe("main");
+    expect(session.game.players.map((player) => player.base)).toEqual(["三亞", "北京"]);
+  });
+
+  it("rechecks a stale in-memory choice before handing the room to onStart", () => {
+    const { lobby, game_id, host, ready, post, state, onStart } = setup({ ai_red_army: true });
+    ready(host, "liberals", "丹東");
+    // Bypass restore's repair to exercise the independent start guard.
+    lobby["rooms"].get(game_id)!.seats[0].base = "北京";
+    const before = state();
+    expect(post("/start", host).error).toMatch(/北京.*紅軍/);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(state()).toEqual(before);
+  });
+
   it("reserves categories and concrete towns, clears stale base and ready on a valid change only", () => {
     const { host, join, choose, ready, state, post } = setup();
     const guest = join("Guest");

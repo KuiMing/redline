@@ -9,7 +9,66 @@
   let selected = null;
   let host = null;
 
+  function savedSeats() {
+    return Object.values(storedRedlineSessions()).filter(s => s?.game_id && s.player_id && s.resume_token);
+  }
+
+  // Missing metadata means an old save or a lost publish response. Only an
+  // authenticated status response can associate that host with a listing.
+  async function findSeat(listingId) {
+    const seats = savedSeats();
+    const known = seats.find(s => s.listing_id === listingId);
+    if (known) return known;
+    for (const seat of seats) {
+      if (seat.listing_id !== undefined) continue;
+      const { game_id, player_id, resume_token } = seat;
+      const status = await post('/listing', { game_id, player_id, resume_token, action: 'status' });
+      if (status.error === 'Host authentication failed') {
+        // A guest cannot query host status. Do not mistake a failed host
+        // credential for permission to create another seat in that room.
+        const response = await fetch('/lobby/' + encodeURIComponent(game_id), { signal: AbortSignal.timeout(8000) });
+        const lobby = await response.json();
+        if (!response.ok || !lobby.host_id || lobby.host_id === player_id) throw new Error('Could not verify host');
+      } else if (!status.success && !['Game not found', 'Listing unavailable'].includes(status.error)) {
+        throw new Error('Could not check listing');
+      }
+      rememberListing(seat, status.listing_id ?? null);
+      if (status.listing_id === listingId) return seat;
+    }
+    return null;
+  }
+
+  async function selectListing(room, returning) {
+    const f = feed;
+    if (!f || f.selecting) return;
+    f.selecting = true;
+    $('sfJoinError').textContent = '';
+    try {
+      const saved = await findSeat(room.listing_id);
+      if (feed !== f || window.RedlineSession.current().playerId) return;
+      if (saved) {
+        const isCurrent = () => {
+          const latest = storedRedlineSessions()[saved.game_id];
+          return feed === f && !window.RedlineSession.current().playerId &&
+            latest?.player_id === saved.player_id && latest.resume_token === saved.resume_token &&
+            latest.listing_id === room.listing_id;
+        };
+        if (!await resumeSeat(saved, { isCurrent })) throw new Error('Seat unavailable');
+        return;
+      }
+      if (returning) throw new Error('Saved seat changed');
+      selected = { room, key: crypto.randomUUID() };
+      $('lobby').dataset.joinListing = 'true';
+      window.RedlineStartFlow.selectRoom('', room);
+    } catch {
+      if (feed === f) $('sfJoinError').textContent = '無法確認原席位，請重試或使用原房間代碼返回。';
+    } finally {
+      f.selecting = false;
+    }
+  }
+
   function render(rooms, cursor) {
+    const saved = new Set(savedSeats().map(s => s.listing_id));
     const active = document.activeElement;
     const old = new Map(Array.from(rows.children, el => [el.dataset.id, el]));
     const ordered = [];
@@ -31,12 +90,10 @@
       row.querySelector('b').textContent = `真人 ${room.human_count} / ${room.human_capacity}`;
       const button = row.querySelector('button');
       button.id = 'join-' + room.listing_id;
-      button.setAttribute('aria-label', `加入作戰室 ${room.label}`);
-      button.onclick = () => {
-        selected = { room, key: crypto.randomUUID() };
-        $('lobby').dataset.joinListing = 'true';
-        window.RedlineStartFlow.selectRoom('', room);
-      };
+      const returning = saved.has(room.listing_id);
+      button.textContent = returning ? '返回原席' : '加入';
+      button.setAttribute('aria-label', `${returning ? '返回原席' : '加入作戰室'} ${room.label}`);
+      button.onclick = () => selectListing(room, returning);
     }
     for (const el of old.values()) el.remove();
     ordered.forEach((row, index) => {
@@ -215,6 +272,7 @@
     const h = host;
     if (!h || h.busy) return;
     if (action === 'unpublish') h.stopping = true;
+    if (action === 'publish') rememberListing(h.auth, undefined);
     clearTimeout(h.timer);
     h.busy = true;
     renderHost();
@@ -226,6 +284,7 @@
         h.failure = action === 'renew' ? '招募已過期，請重新公開。' : '無法變更招募，請確認房間狀態。';
       } else {
         h.id = result.listing_id;
+        rememberListing(h.auth, h.id ?? null);
         h.stopping = false;
         h.failure = result.synced === false ? (h.id ? '列表同步失敗，稍後重試。' : '已停止招募，舊列表將在 90 秒內下架。') : '';
         if (action === 'status' && h.id) h.failure = '正在恢復招募…';

@@ -41,6 +41,10 @@ function fixture(ai = false) {
     game.players[0].moves_left = 0;
     game.purchase_area = [];
   }
+  return sessionFixture(game);
+}
+
+function sessionFixture(game: Game) {
   let deadline: Deadline | null = null;
   const room = new Session(game, presentation, (next) => {
     deadline = next;
@@ -73,6 +77,49 @@ const play = { action: "play_card", index: 0, mode: "action" };
 const advance = { action: "advance" };
 const hold = { action: "ai_public_hold", enabled: true };
 const ack = { action: "ack_ai_red_army" };
+
+it("tracks same-name seats by ID on connect, rejection, handoff and reconnect", () => {
+  const game = new Game(
+    [
+      ["host", "Sam"],
+      ["guest", "Sam"],
+    ],
+    "sample_53",
+    { host: "red_army", guest: "taiwan_green" },
+    new GameRandom(42),
+    { host: "北京", guest: "臺北" },
+  );
+  const { room, connect } = sessionFixture(game);
+  const host = connect("host");
+  const guest = connect("guest");
+  const first = { revision: 0, current_player: "Sam", current_player_id: "guest", pending_choice: null };
+  expect(host.last()).toMatchObject({ ...first, game_phase: "main", turn_phase: "action" });
+  expect(guest.last()).toMatchObject(first);
+  expect(host.last().players[1]).toMatchObject({
+    id: "guest",
+    hand: game.players[1].hand.map(() => "未知手牌"),
+  });
+  expect(guest.last().players[1].hand).not.toContain("未知手牌");
+
+  host.message(advance);
+  expect(host.last()).toMatchObject({ ...first, error: "Not your turn" });
+  expect(room.revision).toBe(0);
+  expect(guest.messages).toHaveLength(1);
+
+  guest.message(advance);
+  const second = { ...first, revision: 1, current_player_id: "host" };
+  expect(host.last()).toMatchObject(second);
+  expect(guest.last()).toMatchObject(second);
+  guest.close();
+  const reconnected = connect("guest");
+  expect(reconnected.last()).toMatchObject(second);
+  reconnected.message(advance);
+  expect(reconnected.last()).toMatchObject({ ...second, error: "Not your turn" });
+  expect(room.revision).toBe(1);
+  host.message(advance);
+  expect(host.last().error).toBeUndefined();
+  expect(room.revision).toBe(2);
+});
 
 it("commits once across same-seat connections, rolls back invalid moves and rejects stale commands", () => {
   const { room, connect, next } = fixture();
@@ -117,6 +164,7 @@ it("keeps choices private and gives each responder a fresh 10 seconds; no stale 
     targets: [],
     towns: [],
   });
+  expect(first.last()).toMatchObject({ current_player_id: "a", pending_choice: { player_id: "b" } });
   expect(first.last().pending_choice.cards).toHaveLength(1);
   expect(second.last().pending_choice.cards).toEqual([]);
   first.close();

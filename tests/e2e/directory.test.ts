@@ -139,6 +139,162 @@ describe.runIf(runtime === "worker")("public rooms", () => {
     await host.locator("#listingStatus", { hasText: "已滿" }).waitFor();
   }, 30_000);
 
+  test("listed host returns to the same ready seat without joining again", async () => {
+    const host = await open();
+    await host.click("#sfCreateAi");
+    await host.click("#sfContinueBtn");
+    await host.check("#sfPublicRoom");
+    await host.fill("#playerName", "Kai");
+    await host.click("#createRoomBtn");
+    await ready(host, 1);
+    await host.locator("#listingStatus", { hasText: "公開招募中" }).waitFor();
+    await host.locator("#startGameBtn:enabled").waitFor();
+    const gameId = await host.inputValue("#roomId");
+    const original = await seat(host);
+    const joins: string[] = [];
+    host.on("request", req => {
+      if (new URL(req.url()).pathname === "/join") joins.push(req.url());
+    });
+    await host.click("#sfBackBtn");
+    await listed(host).waitFor();
+    expect(await listed(host).innerText()).toBe("返回原席");
+    await listed(host).click();
+    async function checkHost() {
+      await host.locator("#lobbyRoster .self.ready").waitFor();
+      expect(await seat(host)).toBe(original);
+      expect(await host.inputValue("#roomId")).toBe(gameId);
+      expect(await host.isEnabled("#startGameBtn")).toBe(true);
+      const lobby = await (await host.request.get(server.url + "/lobby/" + gameId)).json();
+      expect(lobby).toMatchObject({ host_id: original, count: 1, players: [[original, "Kai"]],
+        factions: { [original]: "taiwan_green" }, bases: { [original]: "臺北" } });
+    }
+    await checkHost();
+    expect(await host.isVisible("#factionPicker")).toBe(false);
+    await host.reload();
+    await checkHost();
+    expect(joins).toEqual([]);
+    await host.click("#sfBackBtn");
+    await host.locator("#sfCreateHuman").waitFor();
+    expect(await host.inputValue("#sfRoomCode")).toBe(gameId);
+    await host.getByRole("button", { name: "返回房間" }).click();
+    await checkHost();
+    expect(joins).toEqual([]);
+    await host.click("#startGameBtn");
+    await host.waitForFunction(() => window.lastGameState?.game_phase === "main");
+  }, 45_000);
+
+  test("listed host recovers an unconfirmed publication and retries a failed resume without joining", async () => {
+    const host = await open();
+    await host.route("**/listing", async route => {
+      await route.fetch();
+      await route.abort();
+    }, { times: 1 });
+    await host.click("#sfCreateHuman");
+    await host.click("#sfContinueBtn");
+    await host.check("#sfPublicRoom");
+    await host.click("#createRoomBtn");
+    await ready(host, 0);
+    await host.locator("#listingStatus", { hasText: "發布失敗" }).waitFor();
+    const id = await seat(host);
+    const code = await host.inputValue("#roomId");
+    const requests: string[] = [];
+    host.on("request", req => {
+      if (req.method() === "POST") requests.push(new URL(req.url()).pathname);
+    });
+    await host.click("#sfBackBtn");
+    const row = listed(host).filter({ hasText: "加入" });
+    await host.route("**/listing", route => route.abort(), { times: 1 });
+    await row.click();
+    await host.locator("#sfJoinError", { hasText: "重試" }).waitFor();
+    expect(requests).toEqual(["/listing"]);
+    requests.length = 0;
+
+    await host.route("**/resume", route => route.abort(), { times: 1 });
+    await row.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await host.locator("#sfJoinError", { hasText: "重試" }).waitFor();
+    expect(requests).toEqual(["/listing", "/resume"]);
+    expect(await seat(host)).toBeFalsy();
+    await listed(host).click();
+    await host.locator("#lobbyRoster .self.ready").waitFor();
+    expect(await seat(host)).toBe(id);
+    expect(await host.inputValue("#roomId")).toBe(code);
+    expect(requests).not.toContain("/join");
+    await host.locator("#listingStatus", { hasText: "公開招募中" }).waitFor();
+    await host.click("#listingToggle");
+    await host.locator("#listingStatus", { hasText: "未列出" }).waitFor();
+  }, 35_000);
+
+  test("a late resume cannot replace the start screen or recreate a deleted local seat", async () => {
+    const host = await open();
+    await create(host);
+    const code = await host.inputValue("#roomId");
+    await host.click("#sfBackBtn");
+    const saved = await host.evaluate(() => localStorage.getItem("redline.sessions.v1")!);
+    await host.route("**/resume", async route => {
+      const result = await route.fetch();
+      await host.evaluate(id => {
+        const sessions = JSON.parse(localStorage.getItem("redline.sessions.v1")!);
+        delete sessions[id];
+        localStorage.setItem("redline.sessions.v1", JSON.stringify(sessions));
+      }, code);
+      await route.fulfill({ response: result });
+    }, { times: 1 });
+    await listed(host).click();
+    await host.locator("#sfJoinError", { hasText: "重試" }).waitFor();
+    expect(await seat(host)).toBeFalsy();
+    expect(await host.evaluate(() => localStorage.getItem("redline.sessions.v1"))).toBe("{}");
+    await host.click("#roomsUpdate");
+    await listed(host).filter({ hasText: "加入" }).waitFor();
+    await host.evaluate(value => localStorage.setItem("redline.sessions.v1", value), saved);
+    await host.reload();
+    await listed(host).filter({ hasText: "返回原席" }).click();
+    await host.locator("#listingStatus", { hasText: "公開招募中" }).waitFor();
+    await host.click("#listingToggle");
+    await host.locator("#listingStatus", { hasText: "未列出" }).waitFor();
+  }, 30_000);
+
+  test("listed guest and host restore the selected room, not the newest same-name seat", async () => {
+    const [host, guest] = await Promise.all([open(), open()]);
+    await create(host);
+    const code = await host.inputValue("#roomId");
+    const firstHost = await seat(host);
+    await listed(guest).waitFor();
+    const old = await listed(guest).getAttribute("id");
+    await host.click("#listingToggle");
+    await listed(guest).waitFor({ state: "detached" });
+    await host.click("#listingToggle");
+    await listed(guest).waitFor();
+    const listing = await listed(guest).getAttribute("id");
+    expect(listing).not.toBe(old);
+    await listed(guest).click();
+    await guest.fill("#playerName", "P1");
+    await guest.click("#joinRoomBtn");
+    await ready(guest, 1);
+    const guestSeat = await seat(guest);
+    expect(guestSeat).not.toBe(firstHost);
+    await guest.locator("#lobbyRoster .self.ready").waitFor();
+    await guest.click("#sfBackBtn");
+    await host.click("#sfBackBtn");
+    await create(host);
+    expect(await seat(host)).not.toBe(firstHost);
+    await host.click("#sfBackBtn");
+    await expect.poll(() => listed(host).count()).toBe(2);
+    for (const [page, id] of [[host, firstHost], [guest, guestSeat]] as const) {
+      const entry = page.locator("#" + listing);
+      await entry.waitFor();
+      expect(await entry.innerText()).toBe("返回原席");
+      await entry.click();
+      await page.locator("#lobbyRoster .self.ready").waitFor();
+      expect(await seat(page)).toBe(id);
+      expect(await page.inputValue("#roomId")).toBe(code);
+      expect(await page.isEnabled("#startGameBtn")).toBe(page === host);
+    }
+    const lobby = await (await host.request.get(server.url + "/lobby/" + code)).json();
+    expect(lobby).toMatchObject({ host_id: firstHost, count: 2 });
+    await host.click("#startGameBtn");
+    await host.waitForFunction(() => window.lastGameState?.game_phase === "main");
+  }, 45_000);
+
   test("scrolls through multiple pages and returns to the list without claiming a seat", async () => {
     const page = await open();
     const rows = Array.from({ length: 21 }, (_, i) => ({

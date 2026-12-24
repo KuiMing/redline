@@ -47,6 +47,7 @@ export interface GameState {
 }
 
 export interface PlayerView extends GameState {
+  current_player_id: string;
   revision: number;
   error?: string;
   last_action_result?: Record<string, unknown>;

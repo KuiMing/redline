@@ -122,9 +122,9 @@ function loadAdapter(opts = {}) {
   const redrawCalls = [];
   const ctx = {
     L, map, towns, byName, Core: undefined,
-    lastGameState: { map: { towns: {} }, players: [{ id: 'p1', name: 'A' }] },
+    RedlineHotSeatCore: require('../../../static/hotseat_core.js'),
+    lastGameState: { map: { towns: {} }, players: [{ id: 'p1', name: 'A' }], current_player: opts.origins ? 'A' : 'B' },
     mapPlayerId: 'p1',
-    currentPlayerName: () => (opts.origins ? 'A' : 'B'),
     supportChoiceHighlight: opts.choice ? { mode: 'support-targets', actionKind: 'build', towns: opts.choice.map(town => ({ town })) } : null,
     currentVisible: towns.map(t => t.name),
     canActFromTown: name => (opts.origins || []).includes(name),
@@ -189,6 +189,18 @@ function loadAdapter(opts = {}) {
 }
 
 const canonicalNames = Object.keys(MAP_DATA.towns);
+
+test('same-name map viewers only receive movement origins during their own turn', () => {
+  const a = loadAdapter({ origins: ['北京'] });
+  const state = a.ctx.lastGameState;
+  state.players.push({ id: 'p2', name: 'A' });
+  const targets = () => a.send({ cmd: 'snapshot' }).snapshot.targets.map(t => t.town);
+  assert.deepEqual(targets(), []);
+  state.current_player_id = 'p2';
+  assert.deepEqual(targets(), []);
+  state.current_player_id = 'p1';
+  assert.deepEqual(targets(), ['北京']);
+});
 
 test('no pending choice: the snapshot still carries every canonical town, grouped data intact and separate from targets', () => {
   const a = loadAdapter();

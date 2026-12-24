@@ -71,15 +71,17 @@ REACTION_RESPONSE_TIMEOUT_SECONDS = 10
 reaction_timeout_tasks = {}
 
 
+def _player_ws_state(game, player_id):
+    """Identify the active seat without changing the replay snapshot format."""
+    return {**game.state(player_id), "current_player_id": game.current_player().id}
+
+
 async def broadcast_game_state(game_id, game, last_action_result=None):
     dead_connections = []
     for pid, sockets in list(manager.connections.get(game_id, {}).items()):
-        state = game.state(pid)
-        if last_action_result:
-            if last_action_result.get("pending_choice"):
-                state["pending_choice"] = game.state(pid).get("pending_choice")
-            else:
-                state["last_action_result"] = last_action_result
+        state = _player_ws_state(game, pid)
+        if last_action_result and not last_action_result.get("pending_choice"):
+            state["last_action_result"] = last_action_result
         for ws in list(sockets):
             try:
                 await ws.send_json(state)
@@ -298,7 +300,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
         return
 
     # Send initial state
-    await websocket.send_json(game.state(player_id))
+    await websocket.send_json(_player_ws_state(game, player_id))
 
     try:
         while True:
@@ -309,7 +311,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                 result = game.set_base_choice(player_id, data.get("town"), data.get("label"))
                 error_message = _ws_action_error_message(result)
                 if error_message:
-                    error_state = dict(game.state(player_id))
+                    error_state = _player_ws_state(game, player_id)
                     error_state["error"] = error_message
                     await websocket.send_json(error_state)
                     continue
@@ -325,7 +327,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
                 if changed:
                     await broadcast_game_state(game_id, game)
                 else:
-                    await websocket.send_json(game.state(player_id))
+                    await websocket.send_json(_player_ws_state(game, player_id))
                 continue
 
             bypass_turn_check = action in {"relocate_base", "keep_hong_kong_base"}
@@ -335,7 +337,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
             current_player = game.current_player()
             if current_player is not None and current_player.id != player_id and not bypass_turn_check:
-                debug_state = dict(game.state(player_id))
+                debug_state = _player_ws_state(game, player_id)
                 debug_state["error"] = "Not your turn"
                 debug_state["_debug_turn_gate"] = {
                     "action": action,
@@ -433,7 +435,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
 
             error_message = _ws_action_error_message(result)
             if error_message:
-                error_state = dict(game.state(player_id))
+                error_state = _player_ws_state(game, player_id)
                 error_state["error"] = error_message
                 await websocket.send_json(error_state)
                 continue
