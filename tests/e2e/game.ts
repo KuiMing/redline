@@ -1,6 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { expect } from "vitest";
-import { openPage } from "./local.ts";
+import { openPage, recordAction } from "./local.ts";
 import type { PlayerView as View } from "../../packages/protocol/state.ts";
 
 const factions = [
@@ -104,6 +104,7 @@ export function checkHands(state: View, id: string) {
 // Wait for a committed change in every seat. Rejected actions only notify the actor.
 export async function act(pages: Page[], actor: Page, action: () => Promise<unknown>) {
   const before = await actor.evaluate(() => window.lastGameState.revision);
+  const started = performance.now();
   await action();
   async function receive(page: Page) {
     await page.waitForFunction((previous) => {
@@ -114,6 +115,7 @@ export async function act(pages: Page[], actor: Page, action: () => Promise<unkn
   }
   await receive(actor);
   await Promise.all(pages.filter((page) => page !== actor).map(receive));
+  recordAction(performance.now() - started);
 }
 
 export function dispatch(page: Page, action: string, payload: Record<string, unknown> = {}) {

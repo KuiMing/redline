@@ -27,18 +27,21 @@ type Seat = {
   ready: boolean;
 };
 type Room = { id: string; seats: Seat[]; settings: Settings; started: boolean };
-type CreateRequest = {
-  createdAt: number;
-  signature: string;
-  response: { game_id: string; host_id: string; resume_token: string };
-};
+type CreateRequest = { key: string; createdAt: number; signature: string };
+// Private storage only: seats contain credentials and device IDs.
+export type LobbySave = { room: Room; request: CreateRequest | null };
 type FactionChoice = {
   category: string;
   towns: Set<string>;
   variants: Map<string, string>;
 };
 
-const createTtlMs = 15 * 60 * 1000;
+export const createTtlMs = 15 * 60 * 1000;
+export function validCreateId(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const length = [...value].length;
+  return length >= 16 && length <= 200;
+}
 const createCacheMax = 512;
 
 function text(value: unknown): string {
@@ -81,6 +84,11 @@ function newSeat(name: string, deviceId: string): Seat {
     base: null,
     ready: false,
   };
+}
+
+function createResponse(room: Room) {
+  const host = room.seats[0];
+  return { game_id: room.id, host_id: host.id, resume_token: host.token };
 }
 
 function tokenMatches(seat: Seat | undefined, token: unknown): boolean {
@@ -161,12 +169,14 @@ function setAI(room: Room, enabled: unknown): Payload {
 
 export class LobbyService {
   private readonly rooms = new Map<string, Room>();
-  private readonly requests = new Map<string, CreateRequest>();
+  private readonly requests = new Map<string, { room: Room; request: CreateRequest }>();
   private readonly options = new Map<string, FactionChoice>();
   private readonly onStart: (start: StartGame) => void;
+  private readonly fixedGameId: string | undefined;
 
-  constructor(presentation: Presentation, onStart: (start: StartGame) => void) {
+  constructor(presentation: Presentation, onStart: (start: StartGame) => void, fixedGameId?: string) {
     this.onStart = onStart;
+    this.fixedGameId = fixedGameId;
     for (const category of presentation.factions.categories) {
       for (const option of category.options) {
         const towns = new Set(Object.values(option.base_resolved).flat());
@@ -185,10 +195,29 @@ export class LobbyService {
     return tokenMatches(seat, token);
   }
 
+  save(gameId: string): LobbySave | undefined {
+    const room = this.rooms.get(gameId);
+    if (!room) return;
+    const request = [...this.requests.values()].find((entry) => entry.room === room)?.request;
+    return structuredClone({ room, request: request && this.isCurrent(request) ? request : null });
+  }
+
+  restore(save: LobbySave): void {
+    const { room, request } = structuredClone(save);
+    if (this.fixedGameId !== undefined && room.id !== this.fixedGameId) throw new Error("Lobby ID mismatch");
+    const active = request && this.isCurrent(request) ? request : null;
+    const previous = active && this.requests.get(active.key);
+    if (previous && previous.room.id !== room.id && this.isCurrent(previous.request)) {
+      throw new Error("Create request belongs to another room");
+    }
+    this.forget(room.id);
+    this.addRoom(room, active);
+  }
+
   forget(gameId: string): void {
     this.rooms.delete(gameId);
-    for (const [key, request] of this.requests) {
-      if (request.response.game_id === gameId) this.requests.delete(key);
+    for (const [key, { room }] of this.requests) {
+      if (room.id === gameId) this.requests.delete(key);
     }
   }
 
@@ -248,37 +277,49 @@ export class LobbyService {
     return { success: true, market_mode: mode };
   }
 
+  private now(): number {
+    // Keep local retries monotonic, but store comparable epoch timestamps across restarts.
+    return this.fixedGameId === undefined ? performance.timeOrigin + performance.now() : Date.now();
+  }
+
+  private isCurrent(request: CreateRequest, now = this.now()): boolean {
+    const age = now - request.createdAt;
+    return age >= 0 && age <= createTtlMs;
+  }
+
+  private addRoom(room: Room, request: CreateRequest | null): void {
+    this.rooms.set(room.id, room);
+    if (!request) return;
+    // Evict only after checking for a replay: the requested key may be the oldest.
+    if (this.requests.size >= createCacheMax) this.requests.delete(this.requests.keys().next().value!);
+    this.requests.set(request.key, { room, request });
+  }
+
   private create(payload: Payload): Payload {
     const settings = settingsFor(payload);
     if ("error" in settings) return settings;
     const name = text(payload.name);
     const deviceId = text(payload.device_id);
     const key = payload.create_request_id;
-    const now = performance.now();
+    const now = this.now();
     const signature = JSON.stringify({ name, deviceId, ...settings });
     if (key != null) {
-      if (typeof key !== "string") return { error: "Invalid create request id" };
-      const length = [...key].length;
-      if (length < 16 || length > 200) return { error: "Invalid create request id" };
-      for (const [id, request] of this.requests) {
-        if (now - request.createdAt <= createTtlMs) break;
-        this.requests.delete(id);
+      if (!validCreateId(key)) return { error: "Invalid create request id" };
+      for (const [id, { request }] of this.requests) {
+        if (!this.isCurrent(request, now)) this.requests.delete(id);
       }
       const previous = this.requests.get(key);
       if (previous) {
-        return previous.signature === signature
-          ? { ...previous.response }
+        return previous.request.signature === signature
+          ? createResponse(previous.room)
           : { error: "Create request payload conflict" };
       }
-      // A replay at capacity must win before eviction of the oldest key.
-      if (this.requests.size >= createCacheMax) this.requests.delete(this.requests.keys().next().value!);
     }
-    const id = randomUUID();
-    const host = newSeat(name || "host", deviceId);
-    this.rooms.set(id, { id, seats: [host], settings, started: false });
-    const response = { game_id: id, host_id: host.id, resume_token: host.token };
-    if (key != null) this.requests.set(key, { createdAt: now, signature, response: { ...response } });
-    return response;
+    const id = this.fixedGameId ?? randomUUID();
+    if (this.rooms.has(id)) return { error: "Game already exists" };
+    const room = { id, seats: [newSeat(name || "host", deviceId)], settings, started: false };
+    this.addRoom(room, key == null ? null : { key, createdAt: now, signature });
+    return createResponse(room);
   }
 
   private choose(room: Room, seat: Seat, payload: Payload): Payload {
@@ -295,7 +336,9 @@ export class LobbyService {
     const category = option?.category ?? "rebel";
     const taken = room.seats.some(
       (s) =>
-        s !== seat && s.factionId !== null && (this.options.get(s.factionId)?.category ?? "rebel") === category,
+        s !== seat &&
+        s.factionId !== null &&
+        (this.options.get(s.factionId)?.category ?? "rebel") === category,
     );
     if (taken) return { error: "Faction category already taken" };
     if (base !== null) {

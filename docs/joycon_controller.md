@@ -37,6 +37,12 @@
 
 停止或重啟遊戲會清空房間。若切回使用 8000 的 Python 遊戲伺服器，先停止 Bridge，再以 `tools/joycon_bridge/run_mac.sh --port 8123` 重啟，並把頁面上的 Bridge 位址改為 `ws://127.0.0.1:8123/ws`。
 
+## 搭配本機 Worker（macOS）
+
+改用 `pnpm dev:worker` 和 `http://127.0.0.1:8787/`。Bridge 仍在 `ws://127.0.0.1:8000/ws`，不經過 Worker。Worker 本機預覽從同一個 SQLite 目錄重開可恢復對局。回到頁面後確認目前席位、遮罩與手把控制權。
+
+`pnpm test:e2e:worker` 使用模擬 Bridge，不能證明實體手把已通過測試。獲准測試 HTTPS staging 時，只用 `--allow-origin` 加入該站的完整來源，不使用萬用字元。若瀏覽器攔阻對本機 Bridge 的連線，記錄 macOS、瀏覽器、錯誤與結果，不要停用安全檢查。
+
 ## 用 Docker Compose 啟動 Bridge（macOS）
 
 FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；container 內只有 Bridge，透過 UDP 連到 `host.docker.internal` 的 FTCW。

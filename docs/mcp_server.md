@@ -48,6 +48,16 @@ Agent 連到 `http://127.0.0.1:8080/mcp`。若使用 stdio，請在下方範例�
 
 `pnpm test:e2e` 會另啟 Node.js，讓 Python MCP Client 驗證開房、出牌與重連。請先依 README 安裝 Chromium 並執行 `uv sync --frozen`；缺少 uv 或 Python 的 `websockets` 時，此測試會失敗，不會跳過。
 
+### 連到本機 Worker
+
+依 [README](../README.md#cloudflare-worker-本機預覽) 執行 `pnpm dev:worker`。另外啟動 MCP：
+
+```bash
+REDLINE_BASE_URL=http://127.0.0.1:8787 uv run --frozen python -m mcp_server --transport streamable-http
+```
+
+保留完整的 64 字元房號。重新連線時使用原席位和 `resume_token`，先讀取本席畫面，不要自動重送上一次操作。不要把憑證加到網址或記錄。若另有獲准的 HTTPS 測試環境，將 `REDLINE_BASE_URL` 設為該來源，讓 Client 推導 WSS；不要把本機測試房號帶到另一個 namespace。使用 `pnpm test:e2e:worker` 驗證本機 Worker 的 MCP 流程。
+
 ### Python 版
 
 要切回 Python，先停止 `pnpm dev`。原房間不會保留。確認 8000 未被 Joy-Con Bridge 占用後，依原方式啟動遊戲，再用第 2 節的預設設定重啟 MCP（移除自訂的 `REDLINE_BASE_URL`）：

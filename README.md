@@ -1,6 +1,6 @@
 # Redline
 
-Redline 是一款在瀏覽器中遊玩的不對稱政治策略桌遊。遊戲伺服器可選本機 TypeScript 版或原有的 Python 版。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
+Redline 是一款在瀏覽器中遊玩的不對稱政治策略桌遊。遊戲伺服器可選本機 TypeScript 版、Worker 本機預覽或原有的 Python 版。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
 
 **不會玩、想知道畫面上要點哪裡？** 請看配有真實截圖的 [`docs/PLAYER_GUIDE.md`](docs/PLAYER_GUIDE.md)（玩家手冊）。
 
@@ -38,6 +38,27 @@ pnpm test:e2e
 ```
 
 `pnpm test:e2e` 會在獨立的本機埠啟動 Node.js，不必先跑 `pnpm dev`。若只測模擬手把，執行 `pnpm test:e2e -t "mock Bridge"`，不需要 Python。截圖與紀錄放在終端機列出的 `Local E2E evidence` 暫存目錄。
+
+### Cloudflare Worker 本機預覽
+
+需要 Node.js 22.19 以上版本與 pnpm 10.34.10。在根目錄執行：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev:worker
+```
+
+開啟 `http://127.0.0.1:8787/`。與 `pnpm dev` 不同，這個入口以 Wrangler 在本機執行 Worker。停止後用相同設定重開，SQLite 仍保留房間。請保護 `.wrangler/`：它包含席位憑證與未公開遊戲資料。不要提交或分享這個目錄。這兩個入口不能互相續局。
+
+不需要 Cloudflare 帳戶或 Python 遊戲伺服器。以下命令不會部署或建立雲端資源：
+
+```bash
+pnpm test:worker       # 隔離的 workerd、SQLite、HTTP、WebSocket、休眠與 Alarm
+pnpm test:e2e:worker   # 先依上節安裝 Chromium 與 Python MCP Client 依賴
+pnpm check:worker      # Wrangler deploy --dry-run
+```
+
+正式服務尚未啟用。一般房間不會自動清除。實際費用、保留期限與發布限制見[Worker 驗收與回復](docs/records/cloudflare/WORKER_VALIDATION.md)。
 
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
@@ -167,6 +188,7 @@ MCP 會開在 `http://127.0.0.1:8080/mcp`。
 ## 資料夾結構
 
 - `apps/local/`：本機 TypeScript 版的 Node.js 入口、HTTP 與 WebSocket。
+- `apps/worker/`：Cloudflare 入口、靜態資產建置、單房 Durable Object 與 SQLite 儲存。
 - `packages/`：共用遊戲規則與快照（`engine`）、訊息型別與驗證（`protocol`）、大廳與房間（`room`）、紅軍策略（`ai`）。
 - `tests/`：TypeScript 回放與端對端測試。見[本機驗收紀錄](docs/records/typescript-local/LOCAL_VALIDATION.md)。
 - `server/`

@@ -4,7 +4,7 @@ import { Card } from "../engine/models.ts";
 import { GameRandom } from "../engine/random.ts";
 import { snapshot } from "../engine/snapshot.ts";
 import type { Data } from "../engine/collections.ts";
-import { Session, type Deadline } from "./session.ts";
+import { Session, type Deadline, type Reschedule } from "./session.ts";
 
 const presentation = { factions: { categories: [] }, cardPresentation: { cards: {} } };
 
@@ -52,11 +52,14 @@ function fixture(ai = false) {
   }
   function fire() {
     if (!deadline) throw new Error("No pending deadline");
-    const { at, run } = deadline;
-    vi.setSystemTime(Math.max(Date.now(), at));
-    run();
+    vi.setSystemTime(Math.max(Date.now(), deadline.at));
+    room.fire(deadline);
   }
   return { room, connect, fire, next: (): Deadline | null => deadline };
+}
+
+function restart(room: Session, reschedule: Reschedule = vi.fn()) {
+  return Session.restore(JSON.parse(JSON.stringify(room.save())), presentation, reschedule);
 }
 
 beforeEach(() => {
@@ -124,15 +127,112 @@ it("keeps choices private and gives each responder a fresh 10 seconds; no stale 
   const two = next()!;
   expect(two.at).toBe(21000);
   expect(second.last().pending_choice.player_id).toBe("c");
-  one.run();
+  room.fire(one);
   expect(room.revision).toBe(2);
   fire();
-  two.run();
+  room.fire(two);
   expect(next()).toBeNull();
   expect(room.game.pending_choice).toBeNull();
   expect(room.revision).toBe(3);
   expect(room.game.action_log.filter((line) => line.includes("timed out"))).toHaveLength(2);
   expect(room.game.players[0].hand).toHaveLength(1);
+});
+
+it("rejects unsupported saves before scheduling a timer", () => {
+  const { room } = fixture(true);
+  const save = JSON.parse(JSON.stringify(room.save()));
+  save.version++;
+  const schedule = vi.fn();
+  expect(() => Session.restore(save, presentation, schedule)).toThrow("Unsupported session save");
+  expect(schedule).not.toHaveBeenCalled();
+});
+
+it("restores an absolute reaction deadline and settles each late delivery only once", () => {
+  const { room, connect } = fixture();
+  const responder = connect("b");
+  connect("a").message(play);
+  const first = room.deadline!;
+  expect(first).toStrictEqual({
+    kind: "reaction",
+    revision: 1,
+    key: responder.last().pending_choice.choice_id,
+    at: 11000,
+  });
+
+  vi.setSystemTime(7000);
+  const schedule = vi.fn();
+  const resumed = restart(room, schedule);
+  expect(schedule).toHaveBeenCalledExactlyOnceWith(first);
+  const actor = vi.fn();
+  const second = vi.fn();
+  resumed.connect("a", actor, "main", true);
+  resumed.connect("c", second, "other", true);
+  resumed.fire(first);
+  expect(schedule).toHaveBeenCalledTimes(2);
+  expect(resumed.deadline).toEqual(first);
+
+  vi.setSystemTime(24000);
+  resumed.fire({ ...first, revision: 0 });
+  resumed.fire({ ...first, kind: "ai" });
+  resumed.fire({ ...first, key: "old" });
+  resumed.fire({ ...first, at: first.at - 1 });
+  expect(resumed.revision).toBe(1);
+  expect(actor).not.toHaveBeenCalled();
+  expect(second).not.toHaveBeenCalled();
+
+  resumed.fire(first);
+  const next = resumed.deadline!;
+  expect(next).toMatchObject({ kind: "reaction", revision: 2, at: 34000 });
+  expect(next.key).not.toBe(first.key);
+  expect(actor).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ pending_choice: expect.objectContaining({ choice_id: null }) }),
+  );
+  expect(second).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ pending_choice: expect.objectContaining({ choice_id: next.key }) }),
+  );
+
+  vi.setSystemTime(40000);
+  const late = restart(resumed);
+  late.fire(first);
+  expect(late.deadline).toEqual(next);
+  late.fire(next);
+  const settled = restart(late);
+  settled.fire(next);
+  expect(settled.revision).toBe(3);
+  expect(settled.deadline).toBeNull();
+  expect(settled.game.action_log.filter((line) => line.includes("timed out"))).toHaveLength(2);
+});
+
+it("isolates rejected moves and uncommitted candidates from the saved game, RNG and clock", () => {
+  const { room, connect } = fixture();
+  room.game.players[2].hand = [];
+  connect("a").message(play);
+  const committed = room.save();
+  const candidate = Session.restore(committed, presentation, vi.fn());
+  const send = vi.fn();
+  const responder = candidate.connect("b", send, "display", true)!;
+  const cancel = { action: "resolve_choice", index: 1, choice_id: committed.deadline!.key };
+  responder.message({ ...cancel, choice_id: "old" });
+  responder.message({ ...cancel, index: 99 });
+  expect(send.mock.calls.map(([view]) => view.error)).toEqual([
+    "Stale pending choice",
+    "Invalid choice index",
+  ]);
+  expect(candidate.save()).toStrictEqual(committed);
+
+  responder.message(cancel);
+  expect(candidate.deadline).toBeNull();
+  expect(candidate.revision).toBe(2);
+  // Discard the candidate as on a failed storage transaction.
+  const retry = Session.restore(committed, presentation, vi.fn());
+  expect(retry.save()).toStrictEqual(room.save());
+  retry.connect("b", vi.fn())!.message(cancel);
+  vi.setSystemTime(12000);
+  const accepted = restart(retry);
+  accepted.fire(committed.deadline!);
+  expect(accepted.revision).toBe(2);
+  expect(accepted.game.pending_choice).toBeNull();
+  expect(accepted.game.action_log.some((line) => line.includes("timed out"))).toBe(false);
 });
 
 it("accepts a real cancel before the deadline and ignores the queued timeout", () => {
@@ -152,7 +252,8 @@ it("accepts a real cancel before the deadline and ignores the queued timeout", (
   });
   first.message({ action: "resolve_choice", index: 1, choice_id });
   expect(first.last().error).toBeTruthy();
-  queued.run();
+  vi.setSystemTime(queued.at);
+  room.fire(queued);
   expect(room.game.pending_choice).toBeNull();
   expect(room.game.players[0].hand).toHaveLength(0);
   expect(room.revision).toBe(2);
@@ -219,12 +320,119 @@ it("disposing a room cancels the pending deadline and invalidates all clients", 
   actor.message(play);
   const stale = next()!;
   room.dispose();
-  stale.run();
+  vi.setSystemTime(stale.at);
+  room.fire(stale);
   actor.message(advance);
   expect(room.revision).toBe(1);
   expect(next()).toBeNull();
   expect(room.connect("a", vi.fn())).toBeNull();
 });
+
+it("keeps the reaction clock through hold changes and ignores an older revision of the same event", () => {
+  const { room, connect } = fixture();
+  room.game.ai_red_army_player_id = "c";
+  connect("a").message(play);
+  const queued = room.deadline!;
+  vi.setSystemTime(6000);
+  const resumed = restart(room);
+  resumed.connect("b", vi.fn(), "map")!.message(hold);
+  expect(resumed.deadline).toEqual({ ...queued, revision: 2 });
+  vi.setSystemTime(12000);
+  resumed.fire(queued);
+  expect(resumed.revision).toBe(2);
+  resumed.fire(resumed.deadline!);
+  expect(resumed.deadline).toMatchObject({ kind: "ai", key: "c", revision: 3 });
+  const delayed = restart(resumed);
+  vi.setSystemTime(25000);
+  delayed.fire(resumed.deadline!);
+  expect(delayed.revision).toBe(4);
+  expect(delayed.game.pending_choice).toBeNull();
+  expect(delayed.game.action_log.filter((line) => line.includes("timed out"))).toHaveLength(1);
+});
+
+it("settles a tied AI reaction timeout before any AI decision and schedules the next responder", () => {
+  const { room } = fixture();
+  room.game.ai_red_army_player_id = "b";
+  const saved = room.save();
+  saved.nextDecision = Date.now() + 10000;
+  const candidate = Session.restore(saved, presentation, vi.fn());
+  candidate.connect("a", vi.fn())!.message(play);
+  const tied = candidate.deadline!;
+  expect(tied).toMatchObject({ kind: "reaction", at: saved.nextDecision });
+  vi.setSystemTime(tied.at);
+  const resumed = restart(candidate);
+  resumed.fire(tied);
+  resumed.fire({ ...tied, kind: "ai", key: "b" });
+  expect(resumed.revision).toBe(2);
+  expect(resumed.game.pending_choice?.player_id).toBe("c");
+  expect(resumed.deadline).toMatchObject({ kind: "reaction", at: 21000 });
+});
+
+it.each(["confirm", "timeout", "reconcile"])(
+  "restores AI pacing, same-seat display holds and the absolute ACK clock: %s",
+  (release) => {
+    const { room, fire } = fixture(true);
+    room.connect("b", vi.fn(), "main")!.message(hold);
+    room.connect("b", vi.fn(), "map")!.message(hold);
+    fire();
+    const step = room.deadline!;
+    expect(step).toEqual({ kind: "ai", key: "a", revision: 2, at: 4000 });
+
+    vi.setSystemTime(3000);
+    const paced = restart(room);
+    const send = vi.fn();
+    paced.connect("b", send, "map", true);
+    paced.reconcile(new Set(["map"]));
+    expect(paced.save().holds).toEqual(["map"]);
+    paced.fire(step);
+    expect(send).not.toHaveBeenCalled();
+    expect(paced.deadline).toEqual(step);
+    vi.setSystemTime(4000);
+    paced.fire(step);
+    expect(send).toHaveBeenCalledTimes(1);
+    const waiting = paced.deadline!;
+    expect(waiting).toEqual({ kind: "ack", key: "a", revision: 3, at: 14000 });
+
+    vi.setSystemTime(6500);
+    const resumed = restart(paced);
+    const newTab = vi.fn();
+    resumed.connect("b", newTab, "new");
+    expect(newTab.mock.calls[0][0].ai_red_army).toMatchObject({
+      public_hold: true,
+      public_report: room.game.ai_red_army_public_report,
+      awaiting_ack: { turn: 1, timeout_seconds: 10 },
+    });
+    if (release === "reconcile") {
+      resumed.reconcile(new Set(["new"]));
+      expect(resumed.save().holds).toEqual([]);
+      expect(resumed.game.ai_red_army_ack).toBeNull();
+      expect(newTab.mock.calls.at(-1)![0].ai_red_army.public_hold).toBe(false);
+    } else {
+      const old = resumed.connect("b", vi.fn(), "map", true)!;
+      const display = resumed.connect("b", vi.fn(), "map", true)!;
+      old.close();
+      old.message(ack);
+      resumed.reconcile(new Set(["map", "new"]));
+      expect(resumed.deadline).toEqual(waiting);
+      if (release === "confirm") display.message(ack);
+    }
+
+    const ready = restart(resumed);
+    if (release !== "timeout") {
+      expect(ready.deadline!.kind).toBe("ai");
+      expect(ready.deadline!.at).toBeLessThanOrEqual(Date.now());
+      ready.fire(ready.deadline!);
+    }
+    vi.setSystemTime(20000);
+    ready.fire(waiting);
+    const finished = restart(ready);
+    finished.fire(waiting);
+    expect(finished.game.current_player().id).toBe("b");
+    expect(finished.game.turn).toBe(2);
+    expect(finished.revision).toBe(release === "timeout" ? 4 : 5);
+    expect(finished.deadline).toBeNull();
+  },
+);
 
 it.each(["confirm", "timeout", "disconnect"])(
   "paces AI actions and releases the public display only once: %s",
@@ -242,7 +450,7 @@ it.each(["confirm", "timeout", "disconnect"])(
     expect(next()!.at - Date.now()).toBe(3000);
     expect(display.last().ai_red_army.public_report.steps).toHaveLength(1);
     expect(JSON.stringify(display.last().ai_red_army.public_report)).not.toContain("cardInstanceId");
-    initial.run();
+    room.fire(initial);
     fire();
     expect(display.last().ai_red_army.awaiting_ack).toEqual({ turn: 1, timeout_seconds: 10 });
     expect(room.game.current_player().id).toBe("a");
@@ -265,8 +473,8 @@ it.each(["confirm", "timeout", "disconnect"])(
     fire();
     expect(room.game.current_player().id).toBe("b");
     const revision = room.revision;
-    final.run();
-    waiting.run();
+    room.fire(final);
+    room.fire(waiting);
     expect(room.revision).toBe(revision);
     expect(room.game.turn).toBe(2);
     room.dispose();

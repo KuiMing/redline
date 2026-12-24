@@ -1,15 +1,31 @@
 import { candidates } from "../ai/index.ts";
 import type { Data } from "../engine/collections.ts";
 import { apply } from "../engine/dispatch.ts";
-import type { Game } from "../engine/game.ts";
+import { Game } from "../engine/game.ts";
+import type { StartGame } from "./lobby.ts";
 import { snapshot, restore } from "../engine/snapshot.ts";
 import { parseAction, type GameAction } from "../protocol/index.ts";
 import type { PlayerView } from "../protocol/state.ts";
 import type { Presentation } from "./presentation.ts";
 
 type Client = { playerId: string; send(view: Data): void };
-export type Deadline = { at: number; run: () => void };
-type Reschedule = (next: Deadline | null) => void;
+export type Deadline = Readonly<{
+  kind: "reaction" | "ai" | "ack";
+  revision: number;
+  at: number;
+  key: string;
+}>;
+export type Reschedule = (next: Deadline | null) => void;
+export type SessionSave = {
+  version: 1;
+  game: ReturnType<typeof snapshot>;
+  revision: number;
+  holds: string[];
+  nextDecision: number;
+  reaction: { key: string; at: number } | null;
+  deadline: Deadline | null;
+};
+
 const publicResults = new Set(["立場試探", "賭徒耳語", "民族祭儀", "統戰部", "政工部", "國安部", "中紀委"]);
 
 function publicResult(result: Data): Data | undefined {
@@ -71,25 +87,64 @@ function reportStep(before: Game, after: Game, playerId: string) {
 /** All inputs (including timers) use the same synchronous commit boundary.
  * A rejected move cannot consume a card, a choice or the next random draw. */
 export class Session {
-  private readonly clients = new Set<Client>();
-  private readonly holds = new Set<Client>();
-  private reaction?: { key: string; at: number };
-  private scheduled?: Deadline;
+  private readonly clients = new Map<string, Client>();
+  private readonly holds: Set<string>;
+  private reaction: SessionSave["reaction"];
+  private scheduled: Deadline | null = null;
   private readonly reschedule: Reschedule;
-  private nextDecision = 0;
+  private nextDecision: number;
   private disposed = false;
-  revision = 0;
+  revision: number;
   game: Game;
   private readonly presentation: Presentation;
 
-  constructor(game: Game, presentation: Presentation, reschedule: Reschedule) {
+  constructor(game: Game, presentation: Presentation, reschedule: Reschedule, saved?: SessionSave) {
     this.reschedule = reschedule;
     this.game = game;
     this.presentation = presentation;
-    this.schedule();
+    this.revision = saved?.revision ?? 0;
+    this.holds = new Set(saved?.holds);
+    this.nextDecision = saved?.nextDecision ?? Date.now();
+    this.reaction = saved?.reaction ? { ...saved.reaction } : null;
+    if (saved) this.setDeadline(saved.deadline);
+    else this.schedule();
   }
 
-  connect(playerId: string, send: Client["send"]) {
+  static start(start: StartGame, presentation: Presentation, reschedule: Reschedule) {
+    const game = new Game(start.players, start.marketMode, start.factions, undefined, start.bases);
+    game.id = start.gameId;
+    game.ai_red_army_player_id = start.aiPlayerId;
+    return new Session(game, presentation, reschedule);
+  }
+
+  static restore(save: SessionSave, presentation: Presentation, reschedule: Reschedule) {
+    if (save.version !== 1) throw new Error("Unsupported session save");
+    return new Session(restore(save.game), presentation, reschedule, save);
+  }
+
+  // A second display can add or remove its hold without changing the public revision.
+  save(): SessionSave {
+    return {
+      version: 1,
+      game: snapshot(this.game),
+      revision: this.revision,
+      holds: [...this.holds],
+      nextDecision: this.nextDecision,
+      reaction: this.reaction && { ...this.reaction },
+      deadline: this.scheduled,
+    };
+  }
+
+  get deadline() {
+    return this.scheduled;
+  }
+
+  connect(
+    playerId: string,
+    send: Client["send"],
+    connectionId: string = crypto.randomUUID(),
+    silent = false,
+  ) {
     if (
       this.disposed ||
       playerId === this.game.ai_red_army_player_id ||
@@ -97,18 +152,23 @@ export class Session {
     )
       return null;
     const client = { playerId, send };
-    send(this.view(playerId));
-    this.clients.add(client);
+    if (!silent) send(this.view(playerId));
+    this.clients.set(connectionId, client);
     return {
       close: () => {
-        if (!this.clients.delete(client)) return;
-        if (this.holds.has(client)) this.hold(client, false);
+        if (this.clients.get(connectionId) !== client) return;
+        this.clients.delete(connectionId);
+        if (this.holds.delete(connectionId)) this.syncHold();
       },
       message: (value: unknown) => {
-        if (!this.clients.has(client)) return;
+        if (this.clients.get(connectionId) !== client) return;
         const action = parseAction(value);
         if (!action) return send({ ...this.view(playerId), error: "Invalid action" });
-        if (action.action === "ai_public_hold") return this.hold(client, action.enabled);
+        if (action.action === "ai_public_hold") {
+          if (action.enabled && this.game.ai_red_army_player_id) this.holds.add(connectionId);
+          else this.holds.delete(connectionId);
+          return this.syncHold(client);
+        }
         if (action.action === "ack_ai_red_army") {
           const ack = this.game.ai_red_army_ack;
           if (!ack || ack.released) return send(this.view(playerId));
@@ -122,20 +182,24 @@ export class Session {
     };
   }
 
+  reconcile(liveIds: Set<string>) {
+    for (const id of this.holds) {
+      if (!liveIds.has(id)) this.holds.delete(id);
+    }
+    this.syncHold();
+  }
+
   dispose() {
     this.disposed = true;
-    this.scheduled = undefined;
-    this.reschedule(null);
+    this.setDeadline(null);
     this.clients.clear();
     this.holds.clear();
   }
 
-  private hold(client: Client, enabled: boolean) {
-    if (enabled && this.game.ai_red_army_player_id) this.holds.add(client);
-    else this.holds.delete(client);
+  private syncHold(client?: Client) {
     const active = this.holds.size > 0;
     if (active === this.game.ai_red_army_public_hold) {
-      if (this.clients.has(client)) client.send(this.view(client.playerId));
+      if (client) client.send(this.view(client.playerId));
       return;
     }
     this.game.ai_red_army_public_hold = active;
@@ -151,7 +215,7 @@ export class Session {
     this.revision++;
     this.schedule();
     const views = new Map<string, PlayerView>();
-    for (const client of this.clients) {
+    for (const client of this.clients.values()) {
       const id = client.playerId;
       let view = views.get(id);
       if (!view) {
@@ -180,6 +244,7 @@ export class Session {
       if (result.error) return result.error;
       if (next.ai_red_army_status.state === "stalled") next.ai_red_army_status = { state: "idle" };
       if (id === next.ai_red_army_player_id) {
+        if (action.action === "advance" && next.ai_red_army_ack) next.ai_red_army_ack.released = true;
         reportStep(this.game, next, id);
         this.nextDecision = Date.now() + 3000;
         next.ai_red_army_status = {
@@ -196,42 +261,58 @@ export class Session {
     return null;
   }
 
+  private setDeadline(next: Deadline | null) {
+    this.scheduled = next && Object.freeze({ ...next });
+    this.reschedule(this.scheduled);
+  }
+
   private schedule() {
     const game = this.game;
+    if (this.disposed || game.game_phase === "finished") return this.setDeadline(null);
     const choice = game.pending_choice;
     const key = choice?.type === "reaction_choice" ? choice.choice_id : undefined;
-    if (key !== this.reaction?.key) this.reaction = key ? { key, at: Date.now() + 10_000 } : undefined;
+    if (key !== this.reaction?.key) this.reaction = key ? { key, at: Date.now() + 10_000 } : null;
 
-    this.scheduled = undefined;
-    if (this.disposed || game.game_phase === "finished") return this.reschedule(null);
+    // Keep both clocks: an AI responder can also have a reaction timeout.
+    const revision = this.revision;
     const id = game.ai_red_army_player_id;
     const actor = choice?.player_id ?? game.current_player().id;
-    const ack = game.ai_red_army_ack;
-    const aiAt =
-      id && id === actor && game.ai_red_army_status.state !== "stalled"
-        ? ack && !ack.released
-          ? ack.deadline
-          : this.nextDecision
-        : Infinity;
-    const at = Math.min(this.reaction?.at ?? Infinity, aiAt);
-    if (!Number.isFinite(at)) return this.reschedule(null);
+    let next: Deadline | null = null;
+    if (id && id === actor && game.ai_red_army_status.state !== "stalled") {
+      const ack = game.ai_red_army_ack;
+      next =
+        ack && !ack.released
+          ? { kind: "ack", key: id, revision, at: ack.deadline }
+          : { kind: "ai", key: id, revision, at: this.nextDecision };
+    }
+    if (this.reaction && (!next || this.reaction.at <= next.at)) {
+      next = { kind: "reaction", revision, ...this.reaction };
+    }
+    this.setDeadline(next);
+  }
 
-    // Each callback owns exactly one revision. A reconnect or a public-window
-    // update must not reset the reaction deadline or replay an old timer.
-    const deadline = {
-      at,
-      run: () => {
-        if (this.scheduled !== deadline) return;
-        this.scheduled = undefined;
-        if (this.reaction && at === this.reaction.at && choice && choice.choice_id === key) {
-          this.submit(choice.player_id, { action: "resolve_choice", choice_id: key, index: 0 }, true);
-        } else if (id) {
-          this.decide(id);
-        }
-      },
-    };
-    this.scheduled = deadline;
-    this.reschedule(deadline);
+  fire(deadline: Deadline) {
+    const current = this.scheduled;
+    if (
+      !current ||
+      deadline.revision !== this.revision ||
+      deadline.revision !== current.revision ||
+      deadline.kind !== current.kind ||
+      deadline.key !== current.key ||
+      deadline.at !== current.at
+    )
+      return;
+    if (Date.now() < current.at) return this.reschedule(current);
+
+    if (current.kind === "reaction") {
+      const choice = this.game.pending_choice;
+      if (choice?.choice_id !== current.key) return;
+      this.submit(choice.player_id, { action: "resolve_choice", choice_id: current.key, index: 0 }, true);
+    } else {
+      this.decide(current.key);
+    }
+    // A blocked timer with no legal action must not keep waking the room.
+    if (this.revision === current.revision) this.setDeadline(null);
   }
 
   private decide(id: string) {
@@ -245,18 +326,20 @@ export class Session {
     for (const candidate of actions.slice(0, 3)) {
       const action = parseAction(candidate);
       if (!action) continue;
-      if (action.action === "advance" && game.turn_phase === "action" && game.ai_red_army_public_hold) {
-        if (game.ai_red_army_ack?.turn !== game.turn) {
-          game.ai_red_army_ack = {
-            turn: game.turn,
-            timeout_seconds: 10,
-            deadline: Date.now() + 10_000,
-            released: false,
-          };
-          this.publish();
-          return;
-        }
-        game.ai_red_army_ack.released = true;
+      if (
+        action.action === "advance" &&
+        game.turn_phase === "action" &&
+        game.ai_red_army_public_hold &&
+        game.ai_red_army_ack?.turn !== game.turn
+      ) {
+        game.ai_red_army_ack = {
+          turn: game.turn,
+          timeout_seconds: 10,
+          deadline: Date.now() + 10_000,
+          released: false,
+        };
+        this.publish();
+        return;
       }
       if (!this.submit(id, action)) return;
     }

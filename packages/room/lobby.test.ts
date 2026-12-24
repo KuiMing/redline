@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import factions from "../../data/factions/all_faction.integrated.v2.json" with { type: "json" };
 import map from "../../data/map.json" with { type: "json" };
-import { LobbyService, type StartGame } from "./lobby.ts";
+import { LobbyService, type LobbySave, type StartGame } from "./lobby.ts";
 import { buildPresentation } from "./presentation.ts";
 
 const presentation = buildPresentation({
@@ -14,9 +14,9 @@ const presentation = buildPresentation({
 });
 type Seat = { game_id: string; player_id: string; resume_token: string };
 
-function setup(settings = {}) {
+function setup(settings = {}, fixedGameId?: string) {
   const onStart = vi.fn<(start: StartGame) => void>();
-  const lobby = new LobbyService(presentation, onStart);
+  const lobby = new LobbyService(presentation, onStart, fixedGameId);
   const post = lobby.handle.bind(lobby);
   const created = post("/create", settings);
   const game_id = String(created.game_id);
@@ -126,6 +126,138 @@ describe("room creation and retry", () => {
   });
 });
 
+describe("single-room persistence", () => {
+  const fixedId = "a".repeat(64);
+  const request = { name: "Host", device_id: "phone", create_request_id: "create-from-phone-0001" };
+
+  function restart(save: LobbySave, onStart = vi.fn<(start: StartGame) => void>()) {
+    const lobby = new LobbyService(presentation, onStart, fixedId);
+    lobby.restore(JSON.parse(JSON.stringify(save)));
+    return lobby;
+  }
+
+  it("restores seat credentials and recovers a lost join only with the matching device and seat", () => {
+    const { lobby, host, game_id, join, ready, state } = setup(
+      { ...request, ai_red_army: true, control_mode: "joycon", joycon_count: 3, market_mode: "all_cards" },
+      fixedId,
+    );
+    expect(game_id).toBe(fixedId);
+    const guest = join("Guest", "phone");
+    join("Third", "phone");
+    ready(guest, "liberals", "北京");
+    const restored = restart(lobby.save(game_id)!);
+    expect(restored.authorize(game_id, host.player_id, host.resume_token)).toBe(true);
+    expect(restored.authorize(game_id, guest.player_id, guest.resume_token)).toBe(true);
+    expect(restored.authorize(game_id, guest.player_id, host.resume_token)).toBe(false);
+    const retry = { game_id, player_id: guest.player_id, name: "Guest" };
+    for (const path of ["/join", "/resume"]) {
+      expect(restored.handle(path, retry)).toEqual({ error: "Resume authentication failed" });
+      expect(restored.handle(path, { ...retry, device_id: "other" })).toEqual({
+        error: "Resume authentication failed",
+      });
+    }
+    expect(restored.handle("/join", { game_id, name: "Guest", device_id: "phone" })).toEqual({
+      error: "Room full",
+    });
+    expect(restored.handle("/join", { ...retry, device_id: "phone" })).toEqual({
+      player_id: guest.player_id,
+      resume_token: guest.resume_token,
+      resumed: true,
+    });
+    expect(restored.handle("/resume", guest)).toMatchObject({
+      ...guest,
+      faction_id: "liberals",
+      base: "北京",
+    });
+    expect(restored.getLobby(game_id)).toEqual(state());
+  });
+
+  it("replays only the original create request for 15 minutes of wall time without extending its life", () => {
+    const start = Date.UTC(2026, 0, 1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      const { lobby, post, host, game_id, state } = setup(request, fixedId);
+      expect(post("/market-mode", { ...host, market_mode: "all_cards" }).success).toBe(true);
+      const saved = lobby.save(game_id)!;
+      clock.mockReturnValue(start + 900_000);
+      const restored = restart(saved);
+      expect(restored.handle("/create", { ...request, name: " Host " })).toEqual({
+        game_id,
+        host_id: host.player_id,
+        resume_token: host.resume_token,
+      });
+      expect(restored.handle("/create", { ...request, market_mode: "all_cards" })).toEqual({
+        error: "Create request payload conflict",
+      });
+      expect(restored.handle("/create", { ...request, create_request_id: "another-create-key" })).toEqual({
+        error: "Game already exists",
+      });
+      expect(restored.handle("/create", {})).toEqual({ error: "Game already exists" });
+      const replayed = restored.save(game_id)!;
+      clock.mockReturnValue(start + 900_001);
+      for (const service of [restored, restart(replayed)]) {
+        expect(service.handle("/create", request)).toEqual({ error: "Game already exists" });
+        expect(service.getLobby(game_id)).toEqual(state());
+        expect(service.authorize(game_id, host.player_id, host.resume_token)).toBe(true);
+        expect(service.save(game_id)?.request).toBeNull();
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("cannot recreate an unkeyed room or restore another room into it", () => {
+    const { lobby, game_id, state } = setup({}, fixedId);
+    const restored = restart(lobby.save(game_id)!);
+    const other = setup(request);
+    expect(() => restored.restore(other.lobby.save(other.game_id)!)).toThrow("Lobby ID mismatch");
+    expect(restored.handle("/create", {})).toEqual({ error: "Game already exists" });
+    expect(restored.handle("/create", request)).toEqual({ error: "Game already exists" });
+    expect(restored.save(other.game_id)).toBeUndefined();
+    expect(restored.getLobby(game_id)).toEqual(state());
+  });
+
+  it("restores ready and started rooms without starting the game twice", () => {
+    const { lobby, game_id, host, ready, onStart } = setup({ ai_red_army: true }, fixedId);
+    ready(host, "hong_kong", "香港城");
+    const waiting = restart(lobby.save(game_id)!, onStart);
+    expect(waiting.handle("/start", host).success).toBe(true);
+    const running = restart(waiting.save(game_id)!, onStart);
+    expect(running.handle("/start", host)).toEqual({ success: true, reused: true });
+    expect(running.handle("/resume", host)).toMatchObject({ started: true });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a restore that would replace another local room’s active retry", () => {
+    const local = setup(request);
+    const other = setup(request);
+    expect(() => local.lobby.restore(other.lobby.save(other.game_id)!)).toThrow(
+      "Create request belongs to another room",
+    );
+    expect(local.lobby.save(other.game_id)).toBeUndefined();
+    expect(local.post("/create", request).game_id).toBe(local.game_id);
+  });
+
+  it("isolates saved rooms and never shares mutable state with the source or a restored candidate", () => {
+    const { lobby, post, game_id, host, join, state } = setup(request);
+    const other = post("/create", { create_request_id: "another-create-key" });
+    const before = state();
+    const saved = lobby.save(game_id)!;
+    expect(JSON.stringify(saved)).not.toContain(other.resume_token);
+    join("Later");
+    const candidate = new LobbyService(presentation, vi.fn());
+    candidate.restore(saved);
+    expect(candidate.getLobby(game_id)).toEqual(before);
+    expect(candidate.save(String(other.game_id))).toBeUndefined();
+    expect(candidate.handle("/market-mode", { ...host, market_mode: "all_cards" }).success).toBe(true);
+    candidate.restore(saved);
+    expect(candidate.getLobby(game_id)).toEqual(before);
+    expect(candidate.handle("/create", request).resume_token).toBe(host.resume_token);
+    candidate.forget(game_id);
+    expect(candidate.save(game_id)).toBeUndefined();
+  });
+});
+
 describe("join, resume and authentication", () => {
   it("recovers a lost /join response in a full shared-device room without adding a seat", () => {
     const { post, game_id, state, join, host } = setup({
@@ -153,7 +285,9 @@ describe("join, resume and authentication", () => {
       market_mode: "all_cards",
     });
     const retry = { game_id, name: "P2", player_id: lost.player_id };
-    expect(post("/join", { ...retry, device_id: "other" })).toEqual({ error: "Resume authentication failed" });
+    expect(post("/join", { ...retry, device_id: "other" })).toEqual({
+      error: "Resume authentication failed",
+    });
     expect(post("/join", { ...retry, device_id: "shared" })).toEqual({
       player_id: lost.player_id,
       resume_token: lost.resume_token,
@@ -181,7 +315,9 @@ describe("join, resume and authentication", () => {
       faction_id: "liberals",
       base: "北京",
     });
-    expect(post("/resume", { ...guest, player_id: "unknown" })).toEqual({ error: "Player not found in lobby" });
+    expect(post("/resume", { ...guest, player_id: "unknown" })).toEqual({
+      error: "Player not found in lobby",
+    });
   });
 
   it("fails closed for missing, malformed, or another seat's credentials without mutation", () => {
@@ -276,7 +412,11 @@ describe("faction selection and start", () => {
       aiPlayerId: null,
     });
     expect(state().started).toBe(true);
-    expect(post("/resume", guest)).toMatchObject({ started: true, faction_id: "tibet_family", base: "哲古宗" });
+    expect(post("/resume", guest)).toMatchObject({
+      started: true,
+      faction_id: "tibet_family",
+      base: "哲古宗",
+    });
     const started = state();
     expect(post("/join", { game_id, name: "Late guest" })).toEqual({ error: "Game already started" });
     expect(post("/join", { ...guest, name: "Retry" })).toMatchObject({

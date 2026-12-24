@@ -1,5 +1,8 @@
 {
   "name": "@redline/tests",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "ws": "8.23.4"
+  }
 }

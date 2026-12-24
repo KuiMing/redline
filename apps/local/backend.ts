@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import geo from "../../data/map_geo_coordinates.v1.json" with { type: "json" };
 import coordinates from "../../data/town_coordinates.v1.json" with { type: "json" };
 import { catalog } from "../../packages/engine/catalog.ts";
-import { Game } from "../../packages/engine/game.ts";
 import { LobbyService } from "../../packages/room/lobby.ts";
 import { buildPresentation } from "../../packages/room/presentation.ts";
 import { Session } from "../../packages/room/session.ts";
@@ -41,17 +40,12 @@ const commands = new Set([
 export class LocalBackend implements Backend {
   private readonly rooms = new Map<string, Session>();
   private readonly lobby = new LobbyService(presentation, (start) => {
-    const game = new Game(start.players, start.marketMode, start.factions, undefined, start.bases);
-    game.id = start.gameId;
-    game.ai_red_army_player_id = start.aiPlayerId;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    this.rooms.set(
-      start.gameId,
-      new Session(game, presentation, (deadline) => {
-        clearTimeout(timer);
-        if (deadline) timer = setTimeout(deadline.run, Math.max(0, deadline.at - Date.now()));
-      }),
-    );
+    const session = Session.start(start, presentation, (deadline) => {
+      clearTimeout(timer);
+      if (deadline) timer = setTimeout(() => session.fire(deadline), Math.max(0, deadline.at - Date.now()));
+    });
+    this.rooms.set(start.gameId, session);
   });
 
   http(method: string, path: string, body: Record<string, unknown>) {

@@ -1,4 +1,4 @@
-"""Exercise the existing MCP client as a client only; Vitest owns the Node server."""
+"""Exercise the existing MCP client as a client only; Vitest owns the isolated Node or Worker server."""
 
 import asyncio
 import os

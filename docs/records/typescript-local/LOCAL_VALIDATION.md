@@ -44,7 +44,7 @@
 
 ## 後續驗證與發布限制
 
-本次沒有部署，也未驗證實體 Joy-Con。後續工作需另行啟動：
+本次沒有部署，也未驗證實體 Joy-Con。後續的本機 workerd 驗證另見[Worker 驗收與回復](../cloudflare/WORKER_VALIDATION.md)。以下外部工作仍需另行啟動：
 
 1. **Cloudflare 管理者**：先提供已授權的隔離 staging 與費用上限。目標是一房一個 SQLite-backed Durable Object。需驗證建房重試路由、提交後才廣播、WebSocket Hibernation、Alarm 重試、跨部署恢復及相容版本回退。分別量測真人、AI、大廳、閒置、重連與清理用量，再判定每月 10,000 場能否低於 US$10。本機快照測試不能證明持久化或成本達標。
 2. **實機測試者**：以 HTTPS staging 與只允許指定 Origin 的本機 Bridge 測試左右 Joy-Con 配對、換席、地圖及重連，記錄 macOS 與瀏覽器版本。不要關閉瀏覽器安全檢查。

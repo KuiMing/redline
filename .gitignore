@@ -3,6 +3,11 @@ node_modules/
 test-results/
 playwright-report/
 
+# Worker assets and isolated local storage
+/apps/worker/dist/
+.wrangler/
+.dev.vars*
+
 # Python cache / local tooling
 __pycache__/
 *.py[cod]

@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser, type Page, type WebSocketRoute } from "playwright";
+import type { TestContext } from "vitest";
 
+export const runtime = process.env.REDLINE_E2E === "worker" ? "worker" : "node";
 const host = "127.0.0.1";
 const evidence = mkdtempSync(join(tmpdir(), "redline-e2e-"));
-console.info(`Local E2E evidence: ${evidence}`);
 const requests: string[] = [];
 
 async function availablePort() {
@@ -24,10 +25,45 @@ async function availablePort() {
   return address.port;
 }
 
-export async function startServer() {
+async function verifyServer(response: Response, url: string, startup: string) {
+  const info = (await response.json()) as { port: number; base_url: string };
+  if (response.status !== 200 || info.port !== Number(new URL(url).port) || info.base_url !== url) {
+    throw new Error("Wrong /server-info response");
+  }
+  const marker = response.headers.get("X-Redline-Runtime");
+  if (runtime === "worker" && marker !== "worker") throw new Error("Missing Worker runtime marker");
+  const lines = [startup, `GET /server-info ${response.status}`];
+  if (runtime === "worker") lines.push(`X-Redline-Runtime: ${marker}`);
+  writeFileSync(join(evidence, "server.log"), lines.join("\n") + "\n");
+}
+
+export async function startServer({ reaction = false } = {}) {
+  console.info(`Local E2E evidence: ${evidence}`);
+  if (runtime === "worker") {
+    const { startWorker } = await import("../worker/runtime.ts");
+    const server = await startWorker({ reaction });
+    try {
+      const { origin, hostname, protocol } = new URL(server.url);
+      if (protocol !== "http:" || (hostname !== host && hostname !== "localhost")) {
+        throw new Error("Expected an isolated loopback Worker");
+      }
+      const response = await fetch(`${origin}/server-info`, {
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+      await verifyServer(response, origin, `Miniflare ${origin} reaction=${reaction}`);
+      return { url: origin, stop: () => server.close() };
+    } catch (error) {
+      await server.close();
+      throw error;
+    }
+  }
+
   const port = await availablePort();
   const url = `http://${host}:${port}`;
-  const args = ["--import", "tsx", "apps/local/main.ts"];
+  const args = ["--import", "tsx"];
+  if (reaction) args.push("--import", "./tests/e2e/reaction-deal.ts");
+  args.push("apps/local/main.ts");
   const server = spawn(process.execPath, args, {
     env: { ...process.env, HOST: host, PORT: String(port), ENABLE_TEST_ROUTES: "false" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -47,7 +83,6 @@ export async function startServer() {
     } finally {
       clearTimeout(force);
     }
-    writeFileSync(join(evidence, "requests.log"), requests.join("\n") + "\n");
   }
   try {
     const deadline = Date.now() + 20_000;
@@ -56,17 +91,8 @@ export async function startServer() {
         () => null,
       );
       if (response) {
-        const info = await response.json();
-        if (!response.ok || info.port !== port || info.base_url !== url)
-          throw new Error("Wrong /server-info response");
-        writeFileSync(
-          join(evidence, "server.log"),
-          [
-            `${process.version} node ${args.join(" ")}`,
-            `pid=${server.pid} ${url}`,
-            `GET /server-info ${response.status}`,
-          ].join("\n") + "\n",
-        );
+        const command = `${process.version} node ${args.join(" ")}`;
+        await verifyServer(response, url, `${command}\npid=${server.pid} ${url}`);
         return { url, stop };
       }
       await sleep(100);
@@ -91,7 +117,10 @@ export function launchBrowser() {
 }
 
 export async function openPage(browser: Browser, url: string, bridge?: (socket: WebSocketRoute) => void) {
-  const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
+  const context = await browser.newContext({
+    viewport: { width: 1600, height: 900 },
+    serviceWorkers: "block",
+  });
   context.setDefaultTimeout(15_000);
   // Leave authenticated game and map sockets native. Intercept every other socket before navigation.
   await context.routeWebSocket(
@@ -106,25 +135,61 @@ export async function openPage(browser: Browser, url: string, bridge?: (socket: 
     if (target.origin !== url || target.pathname.startsWith("/static/audio/")) return route.abort();
     return route.continue();
   });
+  const traffic = (browserTraffic ??= newTraffic());
   context.on("response", (response) => {
-    const { pathname } = new URL(response.url());
-    if (!pathname.startsWith("/static/")) {
-      requests.push(
-        `${response.request().method()} ${pathname.replace(/^\/lobby\/.+/, "/lobby/:room")} ${response.status()}`,
-      );
+    const { origin, pathname } = new URL(response.url());
+    if (origin !== url) return;
+    if (pathname.startsWith("/static/")) {
+      traffic.staticResponses++;
+      return;
     }
+    const path = pathname.replace(/^\/lobby\/.+/, "/lobby/:room").replace(/^\/ws\/.+/, "/ws/:room/:seat");
+    const route = `${response.request().method()} ${path}`;
+    traffic.httpResponses[route] = (traffic.httpResponses[route] ?? 0) + 1;
+    requests.push(`${route} ${response.status()}`);
   });
   const page = await context.newPage();
   page.on("websocket", (socket) => {
-    if (socket.url().startsWith(`${url.replace("http:", "ws:")}/ws/`)) requests.push("WS /ws/:room/:seat");
+    if (!socket.url().startsWith(`${url.replace("http:", "ws:")}/ws/`)) return;
+    requests.push("WS /ws/:room/:seat");
+    traffic.wsConnections++;
+    socket.on("framesent", () => traffic.inboundMessages++);
+    socket.on("framereceived", () => traffic.outboundMessages++);
   });
   await page.goto(url);
   await page.locator("#startFlow").waitFor();
   return page;
 }
 
-export function result(name: string, state: string) {
-  appendFileSync(join(evidence, "results.log"), `${state}: ${name}\n`);
+// Client observations, not billed requests or CPU. Directions are relative to the server.
+function newTraffic() {
+  return {
+    httpResponses: {} as Record<string, number>,
+    staticResponses: 0,
+    wsConnections: 0,
+    inboundMessages: 0,
+    outboundMessages: 0,
+    actionToAllSeatsMs: [] as number[],
+  };
+}
+
+let browserTraffic: ReturnType<typeof newTraffic> | undefined;
+
+export function recordAction(ms: number) {
+  browserTraffic?.actionToAllSeatsMs.push(Math.round(ms));
+}
+
+export function recordScenario(context: TestContext) {
+  const started = performance.now();
+  browserTraffic = undefined;
+  context.onTestFinished(({ task }) => {
+    const state = task.result?.state ?? "unknown";
+    const durationMs = Math.round(performance.now() - started);
+    const usage = { runtime, name: task.name, state, durationMs, browser: browserTraffic ?? null };
+    appendFileSync(join(evidence, "usage.jsonl"), JSON.stringify(usage) + "\n");
+    appendFileSync(join(evidence, "results.log"), `${state}: ${task.name}\n`);
+    if (requests.length) appendFileSync(join(evidence, "requests.log"), requests.splice(0).join("\n") + "\n");
+  });
 }
 
 export function screenshot(page: Page, name: string) {

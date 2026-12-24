@@ -14,20 +14,18 @@ import {
   startGame,
   view,
 } from "./game.ts";
-import { launchBrowser, openPage, result, screenshot, startServer } from "./local.ts";
+import { launchBrowser, openPage, recordScenario, runtime, screenshot, startServer } from "./local.ts";
 
 let server: Awaited<ReturnType<typeof startServer>>;
 beforeAll(async () => {
   server = await startServer();
 }, 30_000);
-beforeEach((context) => {
-  context.onTestFinished(({ task }) => result(task.name, task.result?.state ?? "unknown"));
-});
+beforeEach(recordScenario);
 afterAll(async () => {
   await server?.stop();
 });
 
-test("regular Node startup exposes no victory fixture", async () => {
+test(`regular ${runtime === "worker" ? "Worker" : "Node"} startup exposes no victory fixture`, async () => {
   const response = await fetch(`${server.url}/test/setup-victory-proof`, { method: "POST", body: "{}" });
   expect(response.status).toBe(404);
 });
@@ -75,7 +73,9 @@ describe("unmodified browser client", () => {
     await act(game.pages, guest, () => guest.locator('#hand [data-card-mode="resource"]').first().click());
     const played = (await view(guest)).players.find((p) => p.id === id)!;
     expect(played.hand).toHaveLength(handSize - 1);
-    expect((await view(red)).players.find((p) => p.id === id)!.hand).toEqual(played.hand.map(() => "未知手牌"));
+    expect((await view(red)).players.find((p) => p.id === id)!.hand).toEqual(
+      played.hand.map(() => "未知手牌"),
+    );
 
     const resumed = guest.waitForResponse(`${server.url}/resume`);
     await guest.reload();
@@ -226,7 +226,8 @@ describe("unmodified browser client", () => {
       bridge.press(actor.controller, "A");
       await page.waitForFunction(
         (id) =>
-          window.RedlineHotSeat?.getState().view === "open" && window.RedlineSession?.current().playerId === id,
+          window.RedlineHotSeat?.getState().view === "open" &&
+          window.RedlineSession?.current().playerId === id,
         actor.player_id,
       );
       await page.locator("#hotseatMask").waitFor({ state: "hidden" });
