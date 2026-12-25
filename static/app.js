@@ -7,6 +7,7 @@ let playerId = null;
 let resumeToken = null;
 const REDLINE_DEVICE_ID_KEY = 'redline.device_id.v1';
 const REDLINE_SESSIONS_KEY = 'redline.sessions.v1';
+const REDLINE_HOME_KEY = 'redline.home.v1'; // 本分頁按過「返回主畫面」：值＝離開的房間代碼（還沒有席位時為空字串）
 let previousEras = [];
 let availableFactionCategories = [];
 let pendingFactionCategory = null;
@@ -22,6 +23,8 @@ let eraAchievementDetailsById = {};   // 生效中的時代關卡說明，供釘
 let eraAchievementViewId = null;      // 時代關卡浮窗目前顯示的時代 id
 let stageResizeBound = false;
 let lobbySyncTimer = null;
+let leavingHome = false;       // 已按「返回主畫面」、頁面正在離開：晚到的回應不可再開啟房間或遊戲
+let creatingRoom = false;      // /create 送出中（gameId 尚未取得）
 let latestLobbyState = null;
 let lobbyTransientStatus = null;
 let factionPickerModalOpen = false;
@@ -137,6 +140,31 @@ function removeRedlineSession(roomId) {
   const sessions = storedRedlineSessions();
   delete sessions[roomId];
   localStorage.setItem(REDLINE_SESSIONS_KEY, JSON.stringify(sessions));
+}
+
+/** 本分頁明確返回主畫面後離開的房間代碼；沒有返回過（或已再進入房間／遊戲）→ null。 */
+function homeMark() {
+  try { return sessionStorage.getItem(REDLINE_HOME_KEY); } catch (_) { return null; }
+}
+
+function clearHomeMark() {
+  try { sessionStorage.removeItem(REDLINE_HOME_KEY); } catch (_) { /* storage may be blocked */ }
+}
+
+/**
+ * 作戰室 → 主畫面：整頁走既有 /new-game 入口，大廳輪詢、送出中的請求、陣營視窗與客廳輪流狀態都隨頁面結束。
+ * 只離開畫面，不呼叫伺服器：房間、房主、席位、準備狀態與本機重連憑證都保留，主畫面可用原席位返回。
+ * 用 replace：瀏覽器上一頁不會回到已停止同步的作戰室。沒有房間也沒有送出中的請求 → false（由開始流程在頁內切換）。
+ */
+function leaveToHome() {
+  if (leavingHome) return true;
+  if (!gameId && !creatingRoom) return false;
+  leavingHome = true;
+  stopLobbySync();
+  try { sessionStorage.setItem(REDLINE_HOME_KEY, playerId ? gameId : ''); } catch (_) { /* storage may be blocked */ }
+  window.RedlineHotSeat?.prepareRestart?.(); // 與「重新開始」相同：主畫面沿用 Joy-Con 配對，由 P1 導覽
+  window.location.replace('/new-game');
+  return true;
 }
 
 function updateLobbyStatus(statusText = null) {
@@ -321,6 +349,8 @@ async function refreshLobbyState(statusText = null) {
 }
 
 function startLobbySync() {
+  if (leavingHome) return;
+  clearHomeMark();
   if (lobbySyncTimer) clearInterval(lobbySyncTimer);
   lobbySyncTimer = setInterval(() => {
     if (!gameId || ws) return;
@@ -481,10 +511,13 @@ function initProofSessionFromUrl() {
   return true;
 }
 
-async function resumeStoredGame() {
+// target：從主畫面返回指定房間（既有的本機席位）；未提供＝頁面載入時恢復最近的房間。
+async function resumeStoredGame(target = null) {
   // 客廳輪流（hot-seat）：以本分頁已確認（或正在交接）的席位恢復，各席位用自己的 resumeToken。
-  const hotSeat = window.RedlineHotSeat?.resumeTarget?.(latestRedlineSession()) || null;
-  const saved = hotSeat || latestRedlineSession();
+  const wanted = target || latestRedlineSession();
+  const seat = window.RedlineHotSeat?.resumeTarget?.(wanted) || null;
+  const hotSeat = !target || seat?.game_id === target.game_id ? seat : null;
+  const saved = hotSeat || wanted;
   if (!saved) return false;
   const res = await fetch('/resume', {
     method: 'POST',
@@ -512,6 +545,7 @@ async function resumeStoredGame() {
   if (nameInput && data.name) nameInput.value = data.name;
   // hot-seat 換席位不改寫單席位的 session 紀錄（席位清單由 hotseat_ui.js 保存）。
   if (!hotSeat) saveRedlineSession(data.name);
+  if (target) window.RedlineStartFlow?.hide?.();
   if (data.started) {
     connect({reconnect: true});
   } else {
@@ -561,7 +595,8 @@ async function initLobbyControls() {
   updateLobbyActionControls();
   syncLobbyRoomCode();
   try {
-    if (!startFresh) await resumeStoredGame();
+    // 本分頁明確返回過主畫面：重新整理仍留在主畫面，不自動回到房間（新分頁照舊自動恢復）。
+    if (!startFresh && homeMark() === null) await resumeStoredGame();
   } finally {
     // 沒有進入遊戲（大廳）就沒有私密畫面：客廳輪流的預先遮罩解除。
     if (!ws) window.RedlineHotSeat?.onLobby?.();
@@ -578,6 +613,17 @@ window.RedlineSession = {
     const nameAuto = !!saved && saved.player_id === playerId && saved.name_auto === true;
     const name = saved && saved.player_id === playerId ? String(saved.name || '') : '';
     return {gameId, playerId, resumeToken, started: !!ws, lobby: latestLobbyState, nameAuto, name};
+  },
+  leaveToHome,
+  /** 剛離開、仍保有本機席位的房間代碼；沒有則空字串。 */
+  leftRoom: () => {
+    const code = homeMark();
+    return code && storedRedlineSessions()[code] ? code : '';
+  },
+  /** 本機已有這個房間的席位：以原席位返回（已開局則直接進入遊戲）。回傳是否成功。 */
+  rejoin: async (code) => {
+    const saved = storedRedlineSessions()[code];
+    return saved?.player_id && saved?.resume_token ? resumeStoredGame(saved) : false;
   },
 };
 
@@ -668,12 +714,18 @@ async function createRoom(options) {
   const nameAuto = autoName !== null ? true : playerNameIsSystemDefault();
   // 開始畫面（start_flow_ui.js）選好的房主設定：由伺服器 /create 驗證並保存；沒有走開始畫面則維持原預設。
   const startSettings = window.RedlineStartFlow?.pendingCreate?.() || null;
-  const res = await fetch('/create', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: creatorName, device_id: redlineDeviceId(), ...(startSettings || {}) }),
-  });
-  const data = await res.json();
+  let data;
+  creatingRoom = true;
+  try {
+    const res = await fetch('/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: creatorName, device_id: redlineDeviceId(), ...(startSettings || {}) }),
+    });
+    data = await res.json();
+  } finally {
+    creatingRoom = false;
+  }
   // An automatic request can finish after session recovery or an explicit
   // hide. Never let that late response replace the active session.
   if (cancelled()) return { ok: false, cancelled: true };
@@ -1291,7 +1343,7 @@ function resetFactionDetailScroll(key) {
 }
 
 async function openFactionPickerModal() {
-  if (!gameId || !playerId) return false;
+  if (!gameId || !playerId || leavingHome) return false;
   factionPickerReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   await loadFactions();
   const lobbyRes = latestLobbyState || await refreshLobbyState();
@@ -1736,7 +1788,8 @@ function flushPendingOutboundActions() {
 
 function connect(options = {}) {
   stopLobbySync();
-  if (!gameId || !playerId) return;
+  if (!gameId || !playerId || leavingHome) return;
+  clearHomeMark();
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   if (wsReconnectTimer) {
     clearTimeout(wsReconnectTimer);

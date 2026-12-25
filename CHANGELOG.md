@@ -8,6 +8,8 @@
 
 ### Added
 
+- 作戰室（開局前的等待畫面）新增「返回主畫面」：房主與訪客、已準備或未準備、電腦與 Joy-Con 房間都看得到，滑鼠、觸控、鍵盤與 Joy-Con 方向鍵＋A 皆可操作（不當預設焦點）。只離開畫面：伺服器的房間、席位與準備狀態不變，離開後晚到的回應不會再把房間打開，同一分頁重新整理仍留在主畫面。主畫面會預填剛離開的房間代碼，按「返回房間」以原席位回去（已開局則直接進入遊戲）；新開的分頁照舊自動恢復席位。建房前的「回開始畫面」併入同一顆按鈕。
+
 - macOS 測試版 App：未簽署的 Apple Silicon `REDLINE.app` 與 DMG，內含遊戲伺服器與 Joy-Con Bridge，不需要 Python、uv 或 Docker（FTCW 仍需另外安裝）。提供 `packaging/macos/build.sh` 與手動觸發、只上傳 artifact 的 GitHub Actions workflow。App 的遊戲伺服器會拒絕惡意 `Host`／`Origin`，換埠時保留音量、控制器與顯示設定，並附第三方授權聲明。見 README「macOS 測試版 App」。
 
 ## [2.0.0] - 2026-11-01

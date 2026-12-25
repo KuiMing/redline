@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>REDLINE // STRATEGIC COMMAND</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="/static/style.css?v=joycon-connect-offset-20261101" />
+  <link rel="stylesheet" href="/static/style.css?v=room-return-home-20261225" />
   <!-- 客廳輪流（hot-seat）：在第一次繪製前就能遮住舞台，所以放在 <head>。 -->
   <script src="/static/hotseat_core.js?v=reaction-victory-controller-20261027"></script>
   <script src="/static/hotseat_ui.js?v=lobby-hotseat-cleanup-20261031"></script>
@@ -146,7 +146,6 @@
         <span>房主設定</span>
         <div id="roomSettingsSummary" class="sf-summary">—</div>
         <div id="roomSettingsHint" class="lobby-field-hint"></div>
-        <button id="sfBackBtn" class="lobby-mini-btn" type="button" hidden>← 回開始畫面</button>
       </div>
 
       <label class="lobby-field">
@@ -183,6 +182,8 @@
 
     <div class="lobby-column lobby-roster-column">
       <div class="lobby-section-title">PLAYER ROSTER</div>
+      <!-- 放在席位欄：電腦與 Joy-Con（隱藏 ROOM CONTROL 欄）兩種作戰室都看得到。方向鍵可到，但不當預設焦點。 -->
+      <button id="sfBackBtn" class="lobby-mini-btn lobby-home-btn" type="button" title="返回主畫面；房間與你的席位會保留" data-controller-no-default hidden>← 返回主畫面</button>
       <div id="lobbyRoster" class="lobby-roster">
         <div class="lobby-player-card host">
           <div class="lobby-player-avatar">H</div>
@@ -515,13 +516,13 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/player_messages_zh_tw.js?v=player-message-i18n-20260801"></script>
 <script src="/static/event_reveal_core.js?v=reaction-no-event-reveal-20261027"></script>
-<script src="/static/app.js?v=joycon-first-command-help-20261101"></script>
+<script src="/static/app.js?v=room-return-home-20261225"></script>
 <script src="/static/controller_core.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/living_room_core.js?v=joycon-first-command-help-20261101"></script>
-<script src="/static/controller_ui.js?v=joycon-first-command-help-20261101"></script>
+<script src="/static/controller_ui.js?v=room-return-home-20261225"></script>
 <script src="/static/controller_living_room.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/start_flow_core.js?v=reaction-victory-controller-20261027"></script>
-<script src="/static/start_flow_ui.js?v=joycon-connect-expanded-20261101"></script>
+<script src="/static/start_flow_ui.js?v=room-return-home-20261225"></script>
 <script src="/static/start_screen_fx.js?v=command-entry-webgl-20261031"></script>
 <script src="/static/game_music.js?v=joycon-first-command-help-20261101"></script>
 </body>

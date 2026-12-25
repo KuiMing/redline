@@ -769,7 +769,9 @@
     const view = scope.kind === 'page' ? document.querySelector('.game-view.active') : null;
     const inView = view ? items.dom.filter(i => view.contains(i.el)) : [];
     return Core.pickInitial(inView.filter(i => i.el.matches('#hand .card[data-card-zone="hand"]')))
-      || Core.pickInitial(inView) || Core.pickInitial(items.dom);
+      || Core.pickInitial(inView)
+      // 「返回主畫面」這類離開畫面的按鈕：方向鍵到得了，但不當預設焦點（避免連按 A 就離開）。
+      || Core.pickInitial(items.dom.filter(i => !i.el.hasAttribute('data-controller-no-default'))) || Core.pickInitial(items.dom);
   }
 
   function reconcile() {
