@@ -7,13 +7,13 @@ pick a faction, start the game, read its own privacy-scoped view of the
 board, discover what it can legally do right now, and act.
 
 It is a **client** of the real REDLINE HTTP + WebSocket server
-(`server/main.py`) — the same endpoints a browser uses. It never imports
+(`server/main.py` / `apps/local/main.ts`) — the same endpoints a browser uses. It never imports
 `server.game` (or any other `server/*.py` module) and never calls a
 `/test/*` route. Every tool call ultimately becomes one HTTP request or one
 WebSocket message against a running REDLINE server process.
 
 ```
-LLM client <--MCP (stdio or Streamable HTTP)--> mcp_server (this package) <--HTTP+WS--> server.main:app
+LLM client <--MCP (stdio or Streamable HTTP)--> mcp_server (this package) <--HTTP+WS--> REDLINE (Python / TypeScript)
 ```
 
 Can also be run as a two-container [Docker Compose](#4-docker--docker-compose)
@@ -25,7 +25,7 @@ loop, and the controller adapter contract, see
 
 ## Install
 
-Dependencies are managed the same way as the rest of the repo:
+Python MCP Server 的依賴由 uv 管理：
 
 ```bash
 uv sync
@@ -36,8 +36,31 @@ existing FastAPI/uvicorn/websockets dependencies.
 
 ## 1. Start a REDLINE server
 
-The MCP server needs a REDLINE HTTP+WebSocket server to talk to. Start one
-the normal way (see the root [README.md](../README.md)):
+### 連到本機 TypeScript 版
+
+依 [README](../README.md#本機-typescript-版) 安裝並執行 `pnpm dev`。遊戲只接受本機連線。需要 MCP 時，在**同一台電腦**的另一個終端機，從專案根目錄執行：
+
+```bash
+REDLINE_BASE_URL=http://127.0.0.1:8100 uv run python -m mcp_server --transport streamable-http
+```
+
+Agent 連到 `http://127.0.0.1:8080/mcp`。若使用 stdio，請在下方範例的 `env` 設定相同的 `REDLINE_BASE_URL`。遊戲若用 `PORT` 改埠，請同步更新該網址。不要設定 `REDLINE_WS_BASE_URL`，讓 MCP 自動推導 WebSocket 位址。
+
+`pnpm test:e2e` 會另啟 Node.js，讓 Python MCP Client 驗證開房、出牌與重連。請先依 README 安裝 Chromium 並執行 `uv sync --frozen`；缺少 uv 或 Python 的 `websockets` 時，此測試會失敗，不會跳過。
+
+### 連到本機 Worker
+
+依 [README](../README.md#cloudflare-worker-本機預覽) 執行 `pnpm dev:worker`。另外啟動 MCP：
+
+```bash
+REDLINE_BASE_URL=http://127.0.0.1:8787 uv run --frozen python -m mcp_server --transport streamable-http
+```
+
+保留完整的 64 字元房號。重新連線時使用原席位和 `resume_token`，先讀取本席畫面，不要自動重送上一次操作。不要把憑證加到網址或記錄。若另有獲准的 HTTPS 測試環境，將 `REDLINE_BASE_URL` 設為該來源，讓 Client 推導 WSS；不要把本機測試房號帶到另一個 namespace。使用 `pnpm test:e2e:worker` 驗證本機 Worker 的 MCP 流程。
+
+### Python 版
+
+要切回 Python，先停止 `pnpm dev`。原房間不會保留。確認 8000 未被 Joy-Con Bridge 占用後，依原方式啟動遊戲，再用第 2 節的預設設定重啟 MCP（移除自訂的 `REDLINE_BASE_URL`）：
 
 ```bash
 uv run uvicorn server.main:app --host 0.0.0.0 --port 8000
@@ -145,6 +168,8 @@ MCP server a different way (a different port), edit `.mcp.json`'s `url` to
 match.
 
 ## 3. Connecting to an already-running REDLINE server
+
+下列區網連線說明只適用於開放區網的 Python 版。本機 TypeScript 版只監聽 `127.0.0.1`。
 
 Nothing special is needed: point `REDLINE_BASE_URL` at it. This works
 whether that server is on the same machine, on your LAN (the address the

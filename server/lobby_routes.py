@@ -13,16 +13,12 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from pathlib import Path
 
 from fastapi import APIRouter
 
-from server.faction_presentation import (
-    faction_base_options,
-    faction_base_resolved,
-    faction_category,
-)
+from server.faction_presentation import faction_base_resolved, faction_category
 from server.game import Game, GamePhase, STATIC_PURCHASE_CARD_SUPPLY, TurnPhase
+from server.game_catalog import FACTIONS_PATH, load_json
 from server.game_manager import manager
 from server.red_army_ai_runtime import forget_game
 
@@ -338,6 +334,21 @@ def set_ai_red_army(payload: dict):
     return {"success": True, "ai_red_army": lobby_ai_red_army[game_id]}
 
 
+def _load_factions_by_id():
+    return {f['id']: f for f in load_json(FACTIONS_PATH)['factions']}
+
+
+def _base_towns(by_id, faction_id):
+    groups = faction_base_resolved(by_id, faction_id)
+    return {town for towns in groups.values() for town in towns}
+
+
+def _reserved_base_error(by_id, faction_id, base_name):
+    if base_name and faction_id != 'red_army' and _base_towns(by_id, 'red_army') == {base_name}:
+        return {"error": f"{base_name}是紅軍唯一的起始基地，請選擇其他城鎮"}
+    return None
+
+
 @router.post("/start")
 def start_game(payload: dict):
     game_id = payload.get("game_id")
@@ -368,10 +379,10 @@ def start_game(payload: dict):
     if manager.games.get(game_id) is not None:
         return {"success": True, "reused": True}
 
-    chosen = lobby_factions.get(game_id, {})
-    if len(chosen) != len(human_players):
+    game_chosen = dict(lobby_factions.get(game_id, {}))
+    if len(game_chosen) != len(human_players):
         return {"error": "All players must choose factions first"}
-    human_red_army_count = sum(1 for fid in chosen.values() if fid == 'red_army')
+    human_red_army_count = sum(1 for fid in game_chosen.values() if fid == 'red_army')
     if ai_enabled:
         # choose_faction() already rejects a human picking red_army while AI
         # is on, but this is a server-authoritative invariant, not merely a
@@ -382,6 +393,12 @@ def start_game(payload: dict):
     elif human_red_army_count != 1:
         return {"error": "必須有且只能有一名玩家選擇紅軍，才能啟動行動"}
 
+    chosen_bases = dict(lobby_bases.get(game_id, {}))
+    by_id = _load_factions_by_id()
+    for pid, _ in human_players:
+        if error := _reserved_base_error(by_id, game_chosen.get(pid), chosen_bases.get(pid)):
+            return error
+
     # When AI Red Army is enabled, the red_army seat is filled by a synthetic
     # "virtual seat" player — never added to `lobby`/`lobby_ready`/
     # `lobby_player_credentials` (it is not a human join, must never be
@@ -391,7 +408,6 @@ def start_game(payload: dict):
     # red_army player would get. game.ai_red_army_player_id (set further
     # down) is what server/red_army_ai_runtime.py's wake-up hook looks for.
     player_list = list(human_players)
-    game_chosen = dict(chosen)
     ai_player_id = None
     if ai_enabled:
         ai_player_id = _ai_red_army_player_id(game_id)
@@ -409,7 +425,6 @@ def start_game(payload: dict):
     if ai_player_id:
         game.ai_red_army_player_id = ai_player_id
         game.ai_red_army_status = {"state": "idle"}
-    chosen_bases = lobby_bases.get(game_id, {})
     game.faction_by_id = {f["id"]: f for f in game.factions}
     game.faction_by_id.update({
         "uyghur_family": {
@@ -492,12 +507,7 @@ def choose_faction(payload: dict):
     if faction_id == 'red_army' and lobby_ai_red_army.get(game_id):
         return {"error": "AI 紅軍已啟用，紅軍席位由電腦控制，玩家不可選擇"}
 
-    from pathlib import Path
-    import json
-    path = Path(__file__).resolve().parent.parent / "data" / "factions" / "all_faction.integrated.v2.json"
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    by_id = {x["id"]: x for x in data["factions"]}
+    by_id = _load_factions_by_id() if base_name else {}
 
     # prevent duplicate category selection (主陣營唯一)
     taken = lobby_factions.get(game_id, {})
@@ -508,12 +518,11 @@ def choose_faction(payload: dict):
     if any(pid != player_id and faction_category(fid) == wanted_category for pid, fid in taken.items()):
         return {"error": "Faction category already taken"}
 
-    valid_bases = faction_base_options(by_id, faction_id)
-    resolved_bases = faction_base_resolved(by_id, faction_id)
     if base_name:
-        valid_towns = {town for towns in resolved_bases.values() for town in towns}
-        if base_name not in valid_towns:
+        if base_name not in _base_towns(by_id, faction_id):
             return {"error": "Invalid base option"}
+        if error := _reserved_base_error(by_id, faction_id, base_name):
+            return error
         occupied_bases = lobby_bases.get(game_id, {})
         if any(pid != player_id and chosen_base == base_name for pid, chosen_base in occupied_bases.items()):
             return {"error": "Base already taken"}

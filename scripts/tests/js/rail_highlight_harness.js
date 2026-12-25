@@ -19,6 +19,7 @@ const mkLayer = route => ({ __redlineRoute: route, style: null, setStyle(s) { th
 const railLayers = input.rail.map(([source, target]) => mkLayer({ source, target }));
 const roadLayers = (input.road || []).map(([source, target]) => mkLayer({ source, target }));
 const ctx = {
+  RedlineHotSeatCore: require('../../../static/hotseat_core.js'),
   lastGameState: input.state,
   mapPlayerId: input.viewer,
   map: { getZoom: () => 10 },

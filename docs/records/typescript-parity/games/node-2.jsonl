@@ -1,0 +1,245 @@
+{"config":{"ai_red_army":true,"market_mode":"sample_53","humans":[{"faction_id":"miao","base_name":"貴陽"}]}}
+{"rev":0,"turn":1,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":1,"turn":1,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":2,"turn":1,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":3,"turn":1,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":4,"turn":1,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":5,"turn":1,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":6,"turn":1,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":7,"turn":1,"actor":"P1","action":"buy_card","index":6,"card":"組織經驗丙"}
+{"rev":8,"turn":1,"actor":"P1","action":"advance"}
+{"rev":9,"turn":1,"actor":"AI","choice":"event_build_organization"}
+{"after":9,"aiTurn":1,"step":1,"lines":["[Turn 1] AI 紅軍 built organization in 吉爾吉特 via event"]}
+{"rev":10,"turn":1,"actor":"AI"}
+{"after":10,"aiTurn":1,"step":2,"lines":["[Turn 1] AI 紅軍 因紅軍奧援抽了 1 張牌","[Turn 1] AI 紅軍 played 紅軍奧援"]}
+{"rev":11,"turn":1,"actor":"AI","choice":"red_support_target_player"}
+{"after":11,"aiTurn":1,"step":3,"lines":["[Turn 1] AI 紅軍 將紅軍奧援放入 P1 的棄牌堆"]}
+{"rev":12,"turn":1,"actor":"AI"}
+{"after":12,"aiTurn":1,"step":4,"lines":["[Turn 1] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":13,"turn":1,"actor":"AI"}
+{"after":13,"aiTurn":1,"step":5,"lines":["[Turn 1] AI 紅軍 played 追隨者 as resource"]}
+{"rev":14,"turn":1,"actor":"AI"}
+{"after":14,"aiTurn":1,"step":6,"lines":["[Turn 1] AI 紅軍 played 追隨者 as resource"]}
+{"rev":15,"turn":1,"actor":"AI"}
+{"after":15,"aiTurn":1,"step":7,"lines":["[Turn 1] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":16,"turn":1,"actor":"AI"}
+{"after":16,"aiTurn":1,"step":8,"lines":["[Turn 1] AI 紅軍 bought 北國奧援"]}
+{"rev":17,"turn":1,"actor":"AI"}
+{"after":17,"aiTurn":1,"step":9,"lines":["[Turn 1] AI 紅軍 played 追隨者 as resource"]}
+{"rev":18,"turn":1,"actor":"AI"}
+{"after":18,"aiTurn":1,"step":10,"lines":["[Turn 1] AI 紅軍 played 追隨者 as resource"]}
+{"rev":19,"turn":1,"actor":"AI"}
+{"after":19,"aiTurn":1,"step":11,"lines":["[Turn 1] End of turn for AI 紅軍","[Turn 2] Event drawn: 香港抗暴之戰"]}
+{"rev":20,"turn":2,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":21,"turn":2,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":22,"turn":2,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":23,"turn":2,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":24,"turn":2,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":25,"turn":2,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":26,"turn":2,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":27,"turn":2,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":28,"turn":2,"actor":"P1","action":"advance"}
+{"rev":29,"turn":2,"actor":"AI"}
+{"after":29,"aiTurn":2,"step":1,"lines":["[Turn 2] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":30,"turn":2,"actor":"AI"}
+{"after":30,"aiTurn":2,"step":2,"lines":["[Turn 2] AI 紅軍 played 追隨者 as resource"]}
+{"rev":31,"turn":2,"actor":"AI"}
+{"after":31,"aiTurn":2,"step":3,"lines":["[Turn 2] AI 紅軍 played 追隨者 as resource"]}
+{"rev":32,"turn":2,"actor":"AI"}
+{"after":32,"aiTurn":2,"step":4,"lines":["[Turn 2] AI 紅軍 played 追隨者 as resource"]}
+{"rev":33,"turn":2,"actor":"AI"}
+{"after":33,"aiTurn":2,"step":5,"lines":["[Turn 2] AI 紅軍 bought 宣傳家"]}
+{"rev":34,"turn":2,"actor":"AI"}
+{"after":34,"aiTurn":2,"step":6,"lines":["[Turn 2] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":35,"turn":2,"actor":"AI"}
+{"after":35,"aiTurn":2,"step":7,"lines":["[Turn 2] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":36,"turn":2,"actor":"AI"}
+{"after":36,"aiTurn":2,"step":8,"lines":["[Turn 2] AI 紅軍 牌庫用盡，將棄牌堆 12 張牌洗成新牌庫","[Turn 2] End of turn for AI 紅軍","[Turn 2] 事件結算（整輪結束）：香港抗暴之戰｜成功：無｜失敗：P1","[Turn 2] Event failure: P1 must discard 1 hand card(s)"]}
+{"rev":37,"turn":2,"actor":"P1","action":"resolve_choice","index":[0],"choice":"event_discard_self"}
+{"rev":38,"turn":3,"actor":"P1","action":"play_card","index":2,"mode":"action","card":"宣傳家"}
+{"rev":39,"turn":3,"actor":"P1","action":"resolve_choice","index":3,"choice":"card_build_organization","town":"重慶"}
+{"rev":40,"turn":3,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":41,"turn":3,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":42,"turn":3,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":43,"turn":3,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":44,"turn":3,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":45,"turn":3,"actor":"P1","action":"advance"}
+{"rev":46,"turn":3,"actor":"AI"}
+{"after":46,"aiTurn":3,"step":1,"lines":["[Turn 3] 宣傳家 returned to static purchase supply","[Turn 3] AI 紅軍 removed 宣傳家 and returned it to static purchase supply","[Turn 3] AI 紅軍 played 宣傳家"]}
+{"rev":47,"turn":3,"actor":"AI","choice":"card_build_organization"}
+{"after":47,"aiTurn":3,"step":2,"lines":["[Turn 3] AI 紅軍 built organization in 喀什 via 宣傳家"]}
+{"rev":48,"turn":3,"actor":"AI"}
+{"after":48,"aiTurn":3,"step":3,"lines":["[Turn 3] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":49,"turn":3,"actor":"AI"}
+{"after":49,"aiTurn":3,"step":4,"lines":["[Turn 3] AI 紅軍 moved 1 organization from 吉爾吉特 to 拉瓦爾品第 via road"]}
+{"rev":50,"turn":3,"actor":"AI"}
+{"after":50,"aiTurn":3,"step":5,"lines":["[Turn 3] AI 紅軍 played 追隨者 as resource"]}
+{"rev":51,"turn":3,"actor":"AI"}
+{"after":51,"aiTurn":3,"step":6,"lines":["[Turn 3] AI 紅軍 played 北國奧援 as resource (no resources from support card)"]}
+{"rev":52,"turn":3,"actor":"AI"}
+{"after":52,"aiTurn":3,"step":7,"lines":["[Turn 3] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":53,"turn":3,"actor":"AI"}
+{"after":53,"aiTurn":3,"step":8,"lines":["[Turn 3] AI 紅軍 played 追隨者 as resource"]}
+{"rev":54,"turn":3,"actor":"AI"}
+{"after":54,"aiTurn":3,"step":9,"lines":["[Turn 3] AI 紅軍 bought 南洋奧援"]}
+{"rev":55,"turn":3,"actor":"AI"}
+{"after":55,"aiTurn":3,"step":10,"lines":["[Turn 3] End of turn for AI 紅軍","[Turn 3] 事件結算（整輪結束）：紅軍權貴出逃｜成功：無｜失敗：P1","[Turn 3] Event failure: P1 must discard 1 hand card(s)"]}
+{"rev":56,"turn":3,"actor":"P1","action":"resolve_choice","index":[0],"choice":"event_discard_self"}
+{"rev":57,"turn":4,"actor":"P1","action":"play_card","index":0,"mode":"action","card":"組織經驗丙"}
+{"rev":58,"turn":4,"actor":"P1","action":"resolve_choice","index":2,"choice":"card_build_organization","town":"昆明"}
+{"rev":59,"turn":4,"actor":"P1","action":"play_card","index":0,"mode":"action","card":"宣傳家"}
+{"rev":60,"turn":4,"actor":"P1","action":"resolve_choice","index":8,"choice":"card_build_organization","town":"長沙"}
+{"rev":61,"turn":4,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":62,"turn":4,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":63,"turn":4,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":64,"turn":4,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":65,"turn":4,"actor":"P1","action":"advance"}
+{"rev":66,"turn":4,"actor":"AI"}
+{"after":66,"aiTurn":4,"step":1,"lines":["[Turn 4] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":67,"turn":4,"actor":"AI"}
+{"after":67,"aiTurn":4,"step":2,"lines":["[Turn 4] AI 紅軍 played 追隨者 as resource"]}
+{"rev":68,"turn":4,"actor":"AI"}
+{"after":68,"aiTurn":4,"step":3,"lines":["[Turn 4] AI 紅軍 played 追隨者 as resource"]}
+{"rev":69,"turn":4,"actor":"AI"}
+{"after":69,"aiTurn":4,"step":4,"lines":["[Turn 4] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":70,"turn":4,"actor":"AI"}
+{"after":70,"aiTurn":4,"step":5,"lines":["[Turn 4] AI 紅軍 bought 英美奧援"]}
+{"rev":71,"turn":4,"actor":"AI"}
+{"after":71,"aiTurn":4,"step":6,"lines":["[Turn 4] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":72,"turn":4,"actor":"AI"}
+{"after":72,"aiTurn":4,"step":7,"lines":["[Turn 4] AI 紅軍 played 追隨者 as resource"]}
+{"rev":73,"turn":4,"actor":"AI"}
+{"after":73,"aiTurn":4,"step":8,"lines":["[Turn 4] AI 紅軍 牌庫用盡，將棄牌堆 11 張牌洗成新牌庫","[Turn 4] End of turn for AI 紅軍","[Turn 5] Era triggered: [反賊]公知世代的終結","[Turn 5] Event drawn: 上海合作組織 (auto deferred)"]}
+{"rev":74,"turn":5,"actor":"P1","action":"play_card","index":1,"mode":"action","card":"宣傳家"}
+{"rev":75,"turn":5,"actor":"P1","action":"resolve_choice","index":0,"choice":"card_build_organization","town":"南寧"}
+{"rev":76,"turn":5,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":77,"turn":5,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":78,"turn":5,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":79,"turn":5,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":80,"turn":5,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":81,"turn":5,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":82,"turn":5,"actor":"P1","action":"advance"}
+{"rev":83,"turn":5,"actor":"AI"}
+{"after":83,"aiTurn":5,"step":1,"lines":["[Turn 5] AI 紅軍 因南洋奧援抽了 1 張牌","[Turn 5] AI 紅軍 played 南洋奧援"]}
+{"rev":84,"turn":5,"actor":"AI","choice":"draw_then_discard_choice"}
+{"after":84,"aiTurn":5,"step":2,"lines":["[Turn 5] AI 紅軍 discarded 追隨者 via 南洋奧援"]}
+{"rev":85,"turn":5,"actor":"AI"}
+{"after":85,"aiTurn":5,"step":3,"lines":["[Turn 5] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":86,"turn":5,"actor":"AI"}
+{"after":86,"aiTurn":5,"step":4,"lines":["[Turn 5] AI 紅軍 played 追隨者 as resource"]}
+{"rev":87,"turn":5,"actor":"AI"}
+{"after":87,"aiTurn":5,"step":5,"lines":["[Turn 5] AI 紅軍 played 北國奧援 as resource (no resources from support card)"]}
+{"rev":88,"turn":5,"actor":"AI"}
+{"after":88,"aiTurn":5,"step":6,"lines":["[Turn 5] AI 紅軍 played 追隨者 as resource"]}
+{"rev":89,"turn":5,"actor":"AI"}
+{"after":89,"aiTurn":5,"step":7,"lines":["[Turn 5] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":90,"turn":5,"actor":"AI"}
+{"after":90,"aiTurn":5,"step":8,"lines":["[Turn 5] AI 紅軍 bought 歐洲奧援"]}
+{"rev":91,"turn":5,"actor":"AI"}
+{"after":91,"aiTurn":5,"step":9,"lines":["[Turn 5] End of turn for AI 紅軍","[Turn 6] Event drawn: 藏印邊境軍事對峙"]}
+{"rev":92,"turn":6,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":93,"turn":6,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":94,"turn":6,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":95,"turn":6,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"紅軍奧援"}
+{"rev":96,"turn":6,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":97,"turn":6,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":98,"turn":6,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":99,"turn":6,"actor":"P1","action":"advance"}
+{"rev":100,"turn":6,"actor":"AI"}
+{"after":100,"aiTurn":6,"step":1,"lines":["[Turn 6] AI 紅軍 resolved 英美奧援 at tier 1 (matched rulers: none)","[Turn 6] AI 紅軍 played 英美奧援"]}
+{"rev":101,"turn":6,"actor":"AI"}
+{"after":101,"aiTurn":6,"step":2,"lines":["[Turn 6] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":102,"turn":6,"actor":"AI"}
+{"after":102,"aiTurn":6,"step":3,"lines":["[Turn 6] AI 紅軍 played 追隨者 as resource"]}
+{"rev":103,"turn":6,"actor":"AI"}
+{"after":103,"aiTurn":6,"step":4,"lines":["[Turn 6] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":104,"turn":6,"actor":"AI"}
+{"after":104,"aiTurn":6,"step":5,"lines":["[Turn 6] AI 紅軍 bought 資助者"]}
+{"rev":105,"turn":6,"actor":"AI"}
+{"after":105,"aiTurn":6,"step":6,"lines":["[Turn 6] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":106,"turn":6,"actor":"AI"}
+{"after":106,"aiTurn":6,"step":7,"lines":["[Turn 6] AI 紅軍 played 追隨者 as resource"]}
+{"rev":107,"turn":6,"actor":"AI"}
+{"after":107,"aiTurn":6,"step":8,"lines":["[Turn 6] AI 紅軍 牌庫用盡，將棄牌堆 13 張牌洗成新牌庫","[Turn 6] End of turn for AI 紅軍","[Turn 6] 事件結算（整輪結束）：藏印邊境軍事對峙｜成功：無｜失敗：P1","[Turn 6] Event failure: no effect for P1","[Turn 7] Event drawn: 歲月靜好 (no-op)"]}
+{"rev":108,"turn":7,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":109,"turn":7,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":110,"turn":7,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":111,"turn":7,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"內鬥"}
+{"rev":112,"turn":7,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"內鬥"}
+{"rev":113,"turn":7,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":114,"turn":7,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":115,"turn":7,"actor":"P1","action":"advance"}
+{"rev":116,"turn":7,"actor":"AI"}
+{"after":116,"aiTurn":7,"step":1,"lines":["[Turn 7] AI 紅軍 因南洋奧援抽了 1 張牌","[Turn 7] AI 紅軍 played 南洋奧援"]}
+{"rev":117,"turn":7,"actor":"AI","choice":"draw_then_discard_choice"}
+{"after":117,"aiTurn":7,"step":2,"lines":["[Turn 7] AI 紅軍 discarded 追隨者 via 南洋奧援"]}
+{"rev":118,"turn":7,"actor":"AI"}
+{"after":118,"aiTurn":7,"step":3,"lines":["[Turn 7] AI 紅軍 resolved 英美奧援 at tier 1 (matched rulers: none)","[Turn 7] AI 紅軍 played 英美奧援"]}
+{"rev":119,"turn":7,"actor":"AI"}
+{"after":119,"aiTurn":7,"step":4,"lines":["[Turn 7] AI 紅軍 resolved 歐洲奧援 at tier 2 (matched rulers: 天方)","[Turn 7] AI 紅軍 played 歐洲奧援"]}
+{"rev":120,"turn":7,"actor":"AI"}
+{"after":120,"aiTurn":7,"step":5,"lines":["[Turn 7] AI 紅軍 bought 宣傳家"]}
+{"rev":121,"turn":7,"actor":"AI"}
+{"after":121,"aiTurn":7,"step":6,"lines":["[Turn 7] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":122,"turn":7,"actor":"AI"}
+{"after":122,"aiTurn":7,"step":7,"lines":["[Turn 7] AI 紅軍 played 追隨者 as resource"]}
+{"rev":123,"turn":7,"actor":"AI"}
+{"after":123,"aiTurn":7,"step":8,"lines":["[Turn 7] AI 紅軍 played 追隨者 as resource"]}
+{"rev":124,"turn":7,"actor":"AI"}
+{"after":124,"aiTurn":7,"step":9,"lines":["[Turn 7] End of turn for AI 紅軍","[Turn 8] Event drawn: 貿易戰加劇"]}
+{"rev":125,"turn":8,"actor":"P1","action":"play_card","index":1,"mode":"action","card":"組織經驗丙"}
+{"rev":126,"turn":8,"actor":"P1","action":"resolve_choice","index":4,"choice":"card_build_organization","town":"桂林"}
+{"rev":127,"turn":8,"actor":"P1","action":"play_card","index":2,"mode":"action","card":"宣傳家"}
+{"rev":128,"turn":8,"actor":"P1","action":"resolve_choice","index":3,"choice":"card_build_organization","town":"成都"}
+{"rev":129,"turn":8,"actor":"P1","action":"play_card","index":2,"mode":"action","card":"宣傳家"}
+{"rev":130,"turn":8,"actor":"P1","action":"resolve_choice","index":2,"choice":"card_build_organization","town":"德宏"}
+{"rev":131,"turn":8,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":132,"turn":8,"actor":"P1","action":"resolve_choice","index":0,"choice":"guess_ability_bottom_card"}
+{"rev":133,"turn":8,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":134,"turn":8,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"內鬥"}
+{"rev":135,"turn":8,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":136,"turn":8,"actor":"P1","action":"advance"}
+{"rev":137,"turn":8,"actor":"AI"}
+{"after":137,"aiTurn":8,"step":1,"lines":["[Turn 8] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":138,"turn":8,"actor":"AI"}
+{"after":138,"aiTurn":8,"step":2,"lines":["[Turn 8] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":139,"turn":8,"actor":"AI"}
+{"after":139,"aiTurn":8,"step":3,"lines":["[Turn 8] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":140,"turn":8,"actor":"AI"}
+{"after":140,"aiTurn":8,"step":4,"lines":["[Turn 8] AI 紅軍 played 追隨者 as resource"]}
+{"rev":141,"turn":8,"actor":"AI"}
+{"after":141,"aiTurn":8,"step":5,"lines":["[Turn 8] AI 紅軍 bought 資助者"]}
+{"rev":142,"turn":8,"actor":"AI"}
+{"after":142,"aiTurn":8,"step":6,"lines":["[Turn 8] AI 紅軍 played 追隨者 as resource"]}
+{"rev":143,"turn":8,"actor":"AI"}
+{"after":143,"aiTurn":8,"step":7,"lines":["[Turn 8] AI 紅軍 played 樂捐者 as resource"]}
+{"rev":144,"turn":8,"actor":"AI"}
+{"after":144,"aiTurn":8,"step":8,"lines":["[Turn 8] AI 紅軍 牌庫用盡，將棄牌堆 13 張牌洗成新牌庫","[Turn 8] End of turn for AI 紅軍","[Turn 8] 事件結算（整輪結束）：貿易戰加劇｜成功：無｜失敗：P1","[Turn 8] Event failure: no effect for P1","[Turn 9] Event drawn: 全國人大召開"]}
+{"rev":145,"turn":9,"actor":"P1","action":"play_card","index":3,"mode":"action","card":"宣傳家"}
+{"rev":146,"turn":9,"actor":"P1","action":"resolve_choice","index":8,"choice":"card_build_organization","town":"西雙版納"}
+{"rev":147,"turn":9,"actor":"P1","action":"faction_action","name":"民族祭儀","guess":"even"}
+{"rev":148,"turn":9,"actor":"P1","action":"resolve_choice","index":1,"choice":"guess_ability_bottom_card"}
+{"rev":149,"turn":9,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":150,"turn":9,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"追隨者"}
+{"rev":151,"turn":9,"actor":"P1","action":"play_card","index":0,"mode":"resource","card":"樂捐者"}
+{"rev":152,"turn":9,"actor":"P1","action":"buy_card","index":0,"card":"宣傳家"}
+{"rev":153,"turn":9,"actor":"P1","action":"advance"}
+{"rev":154,"turn":9,"actor":"AI"}
+{"after":154,"aiTurn":9,"step":1,"lines":["[Turn 9] 資助者 returned to static purchase supply","[Turn 9] AI 紅軍 removed 資助者 and returned it to static purchase supply","[Turn 9] AI 紅軍 played 資助者"]}
+{"rev":155,"turn":9,"actor":"AI"}
+{"after":155,"aiTurn":9,"step":2,"lines":["[Turn 9] AI 紅軍 bought 資助者"]}
+{"rev":156,"turn":9,"actor":"AI"}
+{"after":156,"aiTurn":9,"step":3,"lines":["[Turn 9] AI 紅軍 triggered 政工部 and placed 內鬥 on P1's deck"]}
+{"rev":157,"turn":9,"actor":"AI"}
+{"after":157,"aiTurn":9,"step":4,"lines":["[Turn 9] AI 紅軍 played 追隨者 as resource"]}
+{"rev":158,"turn":9,"actor":"AI"}
+{"after":158,"aiTurn":9,"step":5,"lines":["[Turn 9] AI 紅軍 played 北國奧援 as resource (no resources from support card)"]}
+{"rev":159,"turn":9,"actor":"AI"}
+{"after":159,"aiTurn":9,"step":6,"lines":["[Turn 9] AI 紅軍 played 追隨者 as resource"]}
+{"rev":160,"turn":9,"actor":"AI"}
+{"after":160,"aiTurn":9,"step":7,"lines":["[Turn 9] AI 紅軍 bought 宣傳家"]}
+{"rev":161,"turn":9,"actor":"AI"}
+{"after":161,"aiTurn":9,"step":8,"lines":["[Turn 9] AI 紅軍 played 追隨者 as resource"]}
+{"rev":162,"turn":9,"actor":"AI"}
+{"after":162,"aiTurn":9,"step":9,"lines":["[Turn 9] End of turn for AI 紅軍","[Turn 9] 事件結算（整輪結束）：全國人大召開｜成功：P1｜失敗：無","[Turn 9] P1 抽了 1 張牌","[Turn 9] Event success resolved: 全國人大召開 / draw for P1"]}
+{"rev":163,"results":[{"seat":"P1","turn":10,"phase":"finished","winner":"P1","co_winners":[]}],"players":[{"name":"P1","faction":"miao","base":"貴陽","orgs":{"貴陽":1,"重慶":1,"昆明":1,"長沙":1,"南寧":1,"桂林":1,"成都":1,"德宏":1,"西雙版納":1}},{"name":"AI 紅軍","faction":"red_army","base":"北京","orgs":{"北京":1,"喀什":1,"拉瓦爾品第":1}}]}

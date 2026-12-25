@@ -1,6 +1,6 @@
 # Redline
 
-Redline 是一個以瀏覽器 UI 與 Python WebSocket 伺服器實作的不對稱政治策略桌遊。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
+Redline 是一款在瀏覽器中遊玩的不對稱政治策略桌遊。遊戲伺服器可選本機 TypeScript 版、Worker 本機預覽或原有的 Python 版。專案支援鍵盤、滑鼠、Joy-Con，以及透過 MCP 接入的 LLM 玩家。
 
 **不會玩、想知道畫面上要點哪裡？** 請看配有真實截圖的 [`docs/PLAYER_GUIDE.md`](docs/PLAYER_GUIDE.md)（玩家手冊）。
 
@@ -12,7 +12,75 @@ Redline 是一個以瀏覽器 UI 與 Python WebSocket 伺服器實作的不對�
 
 ## 啟動遊戲服務
 
-以下三種方式，依方便程度排列。Apple Silicon Mac 也可以試用[不需安裝任何工具的測試版 App](#macos-測試版-appdmg未簽署)。
+本機開發可用 TypeScript 版。下方方式一至三使用 Python 版。Apple Silicon Mac 也可以試用[不需安裝任何工具的測試版 App](#macos-測試版-appdmg未簽署)。
+
+### 本機 TypeScript 版
+
+使用 Node.js 22.17 以上版本與 pnpm 10.34.10。在專案根目錄執行 `corepack enable pnpm`，由 `package.json` 指定 pnpm 版本。若沒有 Corepack，可將下列命令中的 `pnpm` 換成 `npx -y pnpm@10.34.10`，不必全域安裝。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+在同一台電腦開啟 `http://127.0.0.1:8100/`。伺服器只監聽 `127.0.0.1`，**其他區網裝置無法加入**。若 8100 已被占用，可用 `PORT=8101 pnpm dev`，並改開 `http://127.0.0.1:8101/`。
+
+- 遊戲本身不需要 Python 或 Docker。`pnpm dev` 不會啟動選用的 [Python MCP Server](docs/mcp_server.md#連到本機-typescript-版) 或 [Joy-Con Bridge](docs/joycon_controller.md#搭配本機-typescript-版macos)（預設 8000）。
+- Leaflet 與遊戲資料由本機提供。原有的 OpenFreeMap 底圖與 Google Fonts 仍會嘗試連網；離線時可用遊戲標記與系統字型。
+- 房間只存在記憶體中。伺服器仍在執行時，重新整理頁面可重連。**停止或重啟伺服器會清空房間**。要切回 Python，按 `Ctrl+C` 停止 Node.js，再依下方方式一、二或三啟動並重新開房。
+
+**驗證**：在專案根目錄執行 `pnpm typecheck` 和 `pnpm test`。要分開檢查回放或房間相關行為，可執行 `pnpm test:replay` 或 `pnpm test:room`。
+
+**遊戲移植驗收**：Node.js 和本機 Worker 共用遊戲規則。從建房、重連到結算和重開的驗證、已修正的差異與重跑命令見[移植報告](docs/records/typescript-port/report.md)。[首次對照報告](docs/records/typescript-parity/report.md)保留修正前的結果。Docker、macOS App、MCP Server 和實體手把的使用方式不變。
+
+```bash
+pnpm exec playwright install chromium  # 首次執行瀏覽器測試前
+uv sync --frozen                       # 完整 E2E 需要 Python MCP Client，遊戲啟動不用
+pnpm test:e2e
+```
+
+`pnpm test:e2e` 會在獨立的本機埠啟動 Node.js，不必先跑 `pnpm dev`。若只測模擬手把，執行 `pnpm test:e2e -t "mock Bridge"`，不需要 Python。截圖與紀錄放在終端機列出的 `Local E2E evidence` 暫存目錄。
+
+### Cloudflare Worker 本機預覽
+
+需要 Node.js 22.19 以上版本與 pnpm 10.34.10。在根目錄執行：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev:worker
+```
+
+開啟 `http://127.0.0.1:8787/`。與 `pnpm dev` 不同，這個入口以 Wrangler 在本機執行 Worker。停止後用相同設定重開，SQLite 仍保留房間。請保護 `.wrangler/`：它包含席位憑證與未公開遊戲資料。不要提交或分享這個目錄。這兩個入口不能互相續局。
+
+**Worker 線上大廳**：首頁左側可開房或輸入房間代碼，右側即時顯示可加入的公開房間。電腦房可勾選「公開招募」，預設不列出。Worker 不顯示區網網址。Wrangler 預覽僅限本機；要跨網路遊玩，兩人都要開啟同一個已部署的網站。詳見[玩家指南](docs/PLAYER_GUIDE.md#13-建立或加入作戰室)。
+
+不需要 Cloudflare 帳戶或 Python 遊戲伺服器。以下命令不會部署或建立雲端資源：
+
+```bash
+pnpm test:worker       # 隔離的 workerd、SQLite、HTTP、WebSocket、休眠與 Alarm
+pnpm test:e2e:worker   # 先依上節安裝 Chromium 與 Python MCP Client 依賴
+pnpm check:worker      # Wrangler deploy --dry-run
+```
+
+### 部署到 Cloudflare
+
+先完成上面的依賴安裝，並安裝 [just](https://just.systems/) 和 Cloudflare CLI（已驗證 `cf 1.4.0`）。在專案根目錄執行：
+
+```bash
+just deploy-check   # 建置 Worker 與靜態資產，預演但不上傳
+cf auth login       # 已登入可略過
+just deploy         # 確認後公開部署
+```
+
+`just deploy` 會重新建置，使用目前 `cf` 帳戶建立或更新名為 `redline` 的 Worker，並啟用 `https://redline.<帳戶子網域>.workers.dev`。請先確認帳戶和同名服務。首次部署會建立 Durable Objects，可能產生費用。若要改名，請在首次部署前修改 [cloudflare.config.ts](apps/worker/cloudflare.config.ts) 的 `name`。本機 SQLite 房間不會上傳。
+
+升級時會新增 `DIRECTORY`（SQLite `RoomDirectory`）與列表 WebSocket 用量，不會公開或搬移舊房。招募逾時不會清除一般房間。公開部署前請確認[費用、保留期限與發布限制](docs/records/cloudflare/WORKER_VALIDATION.md)。
+
+### 撤下 Cloudflare Worker
+
+在專案根目錄執行 `just undeploy`。先確認目前的 `cf` 帳戶是部署時使用的帳戶，再核對 `cf` 提示的 Worker 名稱。名稱取自 [cloudflare.config.ts](apps/worker/cloudflare.config.ts)（預設為 `redline`）。
+
+**這會刪除整個 Worker，不是回到上一版。** 確認後，公開網址會停止服務，所有版本、部署和 Durable Objects 中的雲端房間資料都會永久刪除。本機 SQLite 房間不受影響。
 
 ### 方式一：Docker Compose（推薦，一次啟動遊戲、MCP 與 Joy-Con Bridge）
 
@@ -46,7 +114,7 @@ uv run uvicorn server.main:app --host 0.0.0.0 --port 8000
 `http://127.0.0.1:8000`；同一區網的其他人可以用 `http://<這台電腦的區網 IP>:8000` 加入，
 Lobby 畫面也會顯示這個網址。想讓 Agent 陪玩的話，另外開 MCP（見下方「給 Agent 用的 MCP」）。
 
-以上三種都只能跑單一 worker／單一 container（房間與遊戲狀態存在該 process 的記憶體
+上述三種 Python 啟動方式都只能跑單一 worker／單一 container（房間與遊戲狀態存在該 process 的記憶體
 中，重開就會消失）。跑 `scripts/validate/validate_*_browser.py` 這類需要 `/test/*` 端點的
 驗證腳本時，方式三要另外加 `ENABLE_TEST_ROUTES=true`（不開的話 `/test/*` 一律回傳 404）。
 
@@ -82,7 +150,7 @@ Lobby 畫面也會顯示這個網址。想讓 Agent 陪玩的話，另外開 MCP
 **行為與限制**：
 
 - 只綁 `127.0.0.1`，同一區網的其他裝置連不進來，因此 Lobby 顯示的區網網址在這個模式下無法使用。需要區網連線時，請從終端機以 `REDLINE_APP_BIND_HOST=0.0.0.0 /Applications/REDLINE.app/Contents/MacOS/REDLINE` 啟動（遊戲伺服器沒有存取驗證，請只在信任的網路使用）。
-- 遊戲伺服器拒絕不是 `127.0.0.1:<實際埠>`／`localhost:<實際埠>` 的 `Host`，也拒絕其他網站的 `Origin`（HTTP 與 WebSocket 都是），防止你瀏覽的網頁連進本機遊戲；沒有 `Origin` 的本機工具不受影響。這個防護只在 App 中啟用，Docker 與 `uv run` 的行為不變。開放區網時 `Host` 只接受實際埠上的 IP 位址（IPv4、加方括號的 IPv6）或 loopback 名稱，不接受網域名稱，`Origin` 仍須同源。
+- 遊戲伺服器拒絕不是 `127.0.0.1:<實際埠>`／`localhost:<實際埠>` 的 `Host`，也拒絕其他網站的 `Origin`（HTTP 與 WebSocket 都是），防止你瀏覽的網頁連進本機遊戲；沒有 `Origin` 的本機工具不受影響。Python 版只在 App 中啟用這個防護，Docker 與 `uv run` 的行為不變。開放區網時 `Host` 只接受實際埠上的 IP 位址（IPv4、加方括號的 IPv6）或 loopback 名稱，不接受網域名稱，`Origin` 仍須同源。
 - 遊戲優先使用 18100–18109 埠，都被佔用時改用系統分配的埠。同時只能開一個 REDLINE；再開一次會切換到已開啟的視窗。
 - 瀏覽器儲存（localStorage）綁連接埠。換埠時，只有配樂音量、Joy-Con 控制器設定與顯示模式會由 `~/Library/Application Support/REDLINE/settings.json` 帶過去，**不是全部的 localStorage**；關閉 App 前約 2 秒內的變更可能來不及存。重連憑證、席位與裝置 id 刻意不搬移也不寫入該檔，因為房間在關閉 App 時就消失了。
 - 房間與對局狀態存在記憶體中，關閉 App 就會消失。
@@ -105,7 +173,7 @@ App 與 DMG 都附有 `THIRD-PARTY-NOTICES.txt`（由 `packaging/macos/generate_
 
 ## 開始遊戲
 
-1. 在「開始遊戲」選擇真人紅軍、AI 紅軍，或使用房間代碼加入現有遊戲。
+1. 在「開始遊戲」選擇真人紅軍、AI 紅軍，或使用房間代碼加入現有遊戲。Cloudflare 版也可以直接從右側公開列表加入。
 2. 建立遊戲時選擇遊戲模式：
    - 簡單模式：`53 張精簡牌組`，由 `18 張奧援卡與 35 張隨機一般卡` 組成。
    - 一般模式：`245 張完整牌組`。
@@ -115,6 +183,8 @@ App 與 DMG 都附有 `THIRD-PARTY-NOTICES.txt`（由 `packaging/macos/generate_
 遊戲介面固定使用 `1280 × 720` 舞台並等比例縮放。非 16:9 顯示區域會保留黑邊，不會裁切或拉伸畫面。
 
 ### 給 Agent 用的 MCP
+
+本機 TypeScript 版請將 `REDLINE_BASE_URL` 設為遊戲網址（預設 `http://127.0.0.1:8100`），再依 [MCP 設定](docs/mcp_server.md#連到本機-typescript-版) 啟動。
 
 方式一（Docker Compose）已經內建 MCP，開在 `http://127.0.0.1:8765/mcp`，不用另外做什麼。
 
@@ -139,8 +209,12 @@ MCP 會開在 `http://127.0.0.1:8080/mcp`。
 
 ## 資料夾結構
 
+- `apps/local/`：本機 TypeScript 版的 Node.js 入口、HTTP 與 WebSocket。
+- `apps/worker/`：Cloudflare 入口、靜態資產建置、每房一個 Durable Object、公開目錄與 SQLite 儲存。
+- `packages/`：共用遊戲規則與快照（`engine`）、訊息型別與驗證（`protocol`）、大廳與房間（`room`）、紅軍策略（`ai`）。
+- `tests/`：TypeScript 回放與端對端測試。見[本機驗收紀錄](docs/records/typescript-local/LOCAL_VALIDATION.md)。
 - `server/`
-  - 遊戲狀態、規則解析、卡牌效果與 WebSocket/API 伺服器邏輯。
+  - Python 版遊戲狀態、規則解析、卡牌效果與 WebSocket/API 伺服器邏輯。
 - `mcp_server/`
   - REDLINE MCP server（stdio 或 Streamable HTTP），讓 MCP 相容的 LLM client 透過既有 HTTP/WebSocket API 玩遊戲。見 [`docs/mcp_server.md`](docs/mcp_server.md)。
 - `red_army_controller/`

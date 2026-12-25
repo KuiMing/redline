@@ -1,0 +1,32 @@
+{
+  "name": "redline-local",
+  "private": true,
+  "engines": {
+    "node": ">=22.17"
+  },
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "dev": "node --import tsx apps/local/main.ts",
+    "build:worker": "node --import tsx apps/worker/build.ts",
+    "dev:worker": "pnpm build:worker && wrangler dev --local --ip 127.0.0.1 --log-level warn --config apps/worker/wrangler.jsonc",
+    "check:worker": "pnpm build:worker && wrangler deploy --dry-run --config apps/worker/wrangler.jsonc",
+    "test:worker": "pnpm build:worker && vitest run tests/worker apps/worker --no-file-parallelism",
+    "test:e2e:worker": "pnpm build:worker && REDLINE_E2E=worker vitest run tests/e2e --no-file-parallelism",
+    "typecheck": "pnpm build:worker && tsc --noEmit",
+    "test": "pnpm build:worker && vitest run packages apps tests/replay && node --test scripts/tests/js/*.test.js",
+    "test:room": "vitest run packages/room apps/local packages/ai",
+    "test:replay": "vitest run tests/replay packages/engine",
+    "test:e2e": "vitest run tests/e2e --no-file-parallelism"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/ws": "8.18.2",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
+    "playwright": "1.62.1",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.177.0"
+  }
+}

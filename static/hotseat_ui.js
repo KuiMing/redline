@@ -651,6 +651,15 @@ html[data-hotseat="masked"] #hotseatMask { display: flex; }
     renderLobby();
   }
 
+  function forgetSeat(gameId, playerId) {
+    const store = loadStore();
+    const game = store.games[gameId];
+    if (!game?.seats.some(s => s.player_id === playerId)) return;
+    game.seats = game.seats.filter(s => s.player_id !== playerId);
+    if (!game.seats.length) delete store.games[gameId];
+    saveStore(store);
+  }
+
   // ------------------------------------------------------------ 控制器閘門（controller_ui.js dispatch 第一個呼叫）
   const gate = {
     // 大廳 hot-seat 由 lobby actor 決定 claim；controller_ui.js 的單手把自動 claim 在此期間不送。
@@ -946,13 +955,14 @@ html[data-hotseat="masked"] #hotseatMask { display: flex; }
       if (ready && !ready.disabled && ctlApi() && ctlApi().focusElement(ready)) clearIntent();
       return;
     }
-    if (hs.seqBusy || typeof window.openFactionPickerModal !== 'function') return;
+    // resumeStoredGame opens the picker. A late claim can still see the old lobby
+    // between a successful confirmation and its refresh; never reopen it here.
+    if (hs.seqBusy || !pickerShown()) return;
     hs.seqBusy = true;
     (async () => {
       try {
-        const opened = pickerShown() || await window.openFactionPickerModal();
-        if (!opened) return;
         await nextPaint();
+        if (!pickerShown()) return;
         const first = document.querySelector('#factionPicker #factionList .faction-choice-btn:not(:disabled)');
         if (first && ctlApi() && ctlApi().focusElement(first)) clearIntent();
       } finally { hs.seqBusy = false; }
@@ -1138,7 +1148,7 @@ html[data-hotseat="masked"] #hotseatMask { display: flex; }
   }
 
   window.RedlineHotSeat = {
-    onConnect, onState, onLobby, onLobbyState, resumeTarget, rememberSeat, provisionSeats, prepareRestart,
+    onConnect, onState, onLobby, onLobbyState, resumeTarget, rememberSeat, forgetSeat, provisionSeats, prepareRestart,
     isLocalSeat: (gameId, playerId) => !!Core.findSeat(loadStore(), gameId, playerId),
     /** AI 紅軍公開行動視窗正開著：app.js 據此略過「玩家動態」通知，同一件事不顯示兩次。 */
     /** 客廳輪流遊戲裡有 AI 紅軍、伺服器還沒啟用「結束回合前等公開視窗確認」：app.js 送出 ai_public_hold。 */

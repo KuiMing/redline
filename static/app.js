@@ -13,7 +13,7 @@ let availableFactionCategories = [];
 let pendingFactionCategory = null;
 let pendingFactionChoice = null;
 let pendingFactionBaseChoice = null;
-let pendingFactionBaseGroup = null;
+let factionSubmitting = false;
 let cachedFullMapData = null;
 let activeFactionActionModal = null;
 let cardPresentationCatalog = null;
@@ -24,7 +24,7 @@ let eraAchievementViewId = null;      // 時代關卡浮窗目前顯示的時代
 let stageResizeBound = false;
 let lobbySyncTimer = null;
 let leavingHome = false;       // 已按「返回主畫面」、頁面正在離開：晚到的回應不可再開啟房間或遊戲
-let creatingRoom = false;      // /create 送出中（gameId 尚未取得）
+let enteringRoom = false;      // 建房或用代碼加入的請求尚未完成，gameId 尚未設定
 let latestLobbyState = null;
 let lobbyTransientStatus = null;
 let factionPickerModalOpen = false;
@@ -113,7 +113,7 @@ function markPlayerNameUsed() {
 }
 
 // nameAuto：送出時行動代號是否為系統預設（客廳輪流據此把本機席位命名為 P1～P4）；未提供＝沿用同一席位先前的紀錄。
-function saveRedlineSession(name = '', nameAuto) {
+function saveRedlineSession(name = '', nameAuto, listingId) {
   if (!gameId || !playerId || !resumeToken) return;
   const sessions = storedRedlineSessions();
   const previous = sessions[gameId];
@@ -121,6 +121,7 @@ function saveRedlineSession(name = '', nameAuto) {
     game_id: gameId,
     player_id: playerId,
     resume_token: resumeToken,
+    listing_id: listingId ?? (previous?.player_id === playerId ? previous.listing_id : undefined),
     name: String(name || document.getElementById('playerName')?.value || '').trim(),
     name_auto: typeof nameAuto === 'boolean' ? nameAuto : (previous?.player_id === playerId && previous?.name_auto === true),
     saved_at: Date.now(),
@@ -130,14 +131,26 @@ function saveRedlineSession(name = '', nameAuto) {
   window.RedlineHotSeat?.rememberSeat?.(gameId, playerId, resumeToken, sessions[gameId].name, sessions[gameId].name_auto);
 }
 
+// A listing is a lookup hint, not a credential. Never replace another tab's newer seat.
+function rememberListing(seat, listingId) {
+  const sessions = storedRedlineSessions();
+  const saved = sessions[seat.game_id];
+  if (!saved || saved.player_id !== seat.player_id || saved.resume_token !== seat.resume_token) return;
+  if (saved.listing_id === listingId) return;
+  saved.listing_id = listingId;
+  localStorage.setItem(REDLINE_SESSIONS_KEY, JSON.stringify(sessions));
+}
+
 function latestRedlineSession() {
   return Object.values(storedRedlineSessions())
     .filter(session => session?.game_id && session?.player_id && session?.resume_token)
     .sort((a, b) => Number(b.saved_at || 0) - Number(a.saved_at || 0))[0] || null;
 }
 
-function removeRedlineSession(roomId) {
+function removeRedlineSession(roomId, seatId) {
+  window.RedlineHotSeat?.forgetSeat?.(roomId, seatId);
   const sessions = storedRedlineSessions();
+  if (sessions[roomId]?.player_id !== seatId) return;
   delete sessions[roomId];
   localStorage.setItem(REDLINE_SESSIONS_KEY, JSON.stringify(sessions));
 }
@@ -158,7 +171,7 @@ function clearHomeMark() {
  */
 function leaveToHome() {
   if (leavingHome) return true;
-  if (!gameId && !creatingRoom) return false;
+  if (!gameId && !enteringRoom) return false;
   leavingHome = true;
   stopLobbySync();
   try { sessionStorage.setItem(REDLINE_HOME_KEY, playerId ? gameId : ''); } catch (_) { /* storage may be blocked */ }
@@ -258,7 +271,10 @@ function renderLobbyRoster(lobbyRes, statusText = null) {
       </div>
     </div>`).join('');
 
+  const focused = roster.contains(document.activeElement) ? document.activeElement.id : '';
   roster.innerHTML = cards + aiSeatCard + emptyCards;
+  window.RedlineDirectory?.lobby(lobbyRes);
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   updateLobbyActionControls(lobbyRes);
   // 客廳輪流（hot-seat）：大廳席位列與各席 Joy-Con 監聽只依這份 server /lobby 公開資料重算。
   window.RedlineHotSeat?.onLobbyState?.();
@@ -332,10 +348,19 @@ function updateLobbyActionControls(lobbyRes = latestLobbyState) {
 async function refreshLobbyState(statusText = null) {
   if (!gameId) return null;
   if (statusText) lobbyTransientStatus = statusText;
-  const res = await fetch(`/lobby/${gameId}`);
+  const room = gameId;
+  const seat = playerId;
+  const res = await fetch(`/lobby/${room}`);
   const lobbyRes = await res.json();
+  if (leavingHome || room !== gameId || seat !== playerId) return null;
   if (lobbyRes.error) {
     updateLobbyStatus(playerMessageZhTw(lobbyRes.error));
+    return null;
+  }
+  if (window.RedlineDirectory && playerId && res.ok && Array.isArray(lobbyRes.players)
+      && !lobbyRes.players.some(([id]) => id === playerId)) {
+    removeRedlineSession(gameId, playerId);
+    leaveToHome();
     return null;
   }
   await loadFactions();
@@ -344,7 +369,13 @@ async function refreshLobbyState(statusText = null) {
     connect();
     return lobbyRes;
   }
+  const previous = latestLobbyState;
   renderLobbyRoster(lobbyRes, statusText);
+  // Keep focus and scroll position on ordinary polling ticks.
+  if (factionPickerModalOpen && ['factions', 'bases', 'required_faction_by_player', 'ai_red_army']
+    .some(key => JSON.stringify(previous?.[key]) !== JSON.stringify(lobbyRes[key]))) {
+    renderFactionPicker();
+  }
   return lobbyRes;
 }
 
@@ -517,10 +548,14 @@ async function resumeStoredGame(target = null) {
   const wanted = target || latestRedlineSession();
   const seat = window.RedlineHotSeat?.resumeTarget?.(wanted) || null;
   const hotSeat = !target || seat?.game_id === target.game_id ? seat : null;
-  const saved = hotSeat || wanted;
+  return resumeSeat(hotSeat || wanted, { hotSeat });
+}
+
+async function resumeSeat(saved, { hotSeat, isCurrent } = {}) {
   if (!saved) return false;
   const res = await fetch('/resume', {
     method: 'POST',
+    signal: isCurrent ? AbortSignal.timeout(8000) : undefined,
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
       game_id: saved.game_id,
@@ -530,12 +565,15 @@ async function resumeStoredGame(target = null) {
     }),
   });
   const data = await res.json();
+  if (isCurrent && !isCurrent()) return false;
   if (data.error) {
-    if (data.error === 'Game not found' || data.error === 'Player not found in lobby') {
-      removeRedlineSession(saved.game_id);
+    if (res.ok && (data.error === 'Game not found' || data.error === 'Player not found in lobby')) {
+      removeRedlineSession(saved.game_id, saved.player_id);
     }
     return false;
   }
+  if (!res.ok || data.game_id !== saved.game_id || data.player_id !== saved.player_id || !data.resume_token) return false;
+  window.RedlineStartFlow?.hide?.();
   gameId = data.game_id;
   playerId = data.player_id;
   resumeToken = data.resume_token;
@@ -545,14 +583,16 @@ async function resumeStoredGame(target = null) {
   if (nameInput && data.name) nameInput.value = data.name;
   // hot-seat 換席位不改寫單席位的 session 紀錄（席位清單由 hotseat_ui.js 保存）。
   if (!hotSeat) saveRedlineSession(data.name);
-  if (target) window.RedlineStartFlow?.hide?.();
   if (data.started) {
     connect({reconnect: true});
   } else {
     await loadFactions();
     startLobbySync();
     const lobbyRes = await refreshLobbyState('已恢復原本的作戰席位。');
-    if (!(lobbyRes?.factions || {})[playerId]) {
+    const faction = lobbyRes?.factions?.[playerId];
+    const needsBase = faction && !lobbyRes.ready?.[playerId] && !lobbyRes.bases?.[playerId]
+      && startingTowns(factionOptionById(faction)).size > 1;
+    if (!faction || needsBase) {
       await openFactionPickerModal();
     }
   }
@@ -576,7 +616,7 @@ async function initLobbyControls() {
     window.addEventListener('resize', resizeStage);
     stageResizeBound = true;
   }
-  loadLanInfo();
+  if (document.documentElement.dataset.runtime !== 'worker') loadLanInfo();
   const nameInput = document.getElementById('playerName');
   if (nameInput && nameInput.dataset.bound !== '1') {
     nameInput.dataset.bound = '1';
@@ -602,7 +642,13 @@ async function initLobbyControls() {
     if (!ws) window.RedlineHotSeat?.onLobby?.();
   }
   // 沒有恢復到任何作戰室：先顯示開始畫面（建立真人／AI 紅軍、或輸入房間代碼加入）。
-  if (!ws && !gameId) window.RedlineStartFlow?.show?.();
+  if (!ws && !gameId) {
+    window.RedlineStartFlow?.show?.();
+    if (window.RedlineDirectory && homeMark() && !window.RedlineSession.leftRoom()) {
+      document.getElementById('sfJoinError').textContent = '原席位已釋出。若要再玩，請重新加入。';
+      sessionStorage.setItem(REDLINE_HOME_KEY, '');
+    }
+  }
 }
 
 // 客廳輪流（hot-seat，hotseat_ui.js）：讀目前席位與大廳狀態。
@@ -714,17 +760,28 @@ async function createRoom(options) {
   const nameAuto = autoName !== null ? true : playerNameIsSystemDefault();
   // 開始畫面（start_flow_ui.js）選好的房主設定：由伺服器 /create 驗證並保存；沒有走開始畫面則維持原預設。
   const startSettings = window.RedlineStartFlow?.pendingCreate?.() || null;
+  const manual = window.RedlineDirectory && startSettings?.control_mode === 'computer';
+  const submit = document.getElementById('createRoomBtn');
+  const back = document.getElementById('sfBackBtn');
+  if (enteringRoom || leavingHome || (manual && submit.disabled)) return;
+  if (manual) submit.disabled = back.disabled = true;
   let data;
-  creatingRoom = true;
+  enteringRoom = true;
   try {
     const res = await fetch('/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: creatorName, device_id: redlineDeviceId(), ...(startSettings || {}) }),
+      ...(manual ? { signal: AbortSignal.timeout(8000) } : {}),
     });
     data = await res.json();
+  } catch (err) {
+    if (!manual) throw err;
+    updateLobbyStatus('尚未確認建房結果，請以原代號重試。');
+    return;
   } finally {
-    creatingRoom = false;
+    enteringRoom = false;
+    if (manual) submit.disabled = back.disabled = false;
   }
   // An automatic request can finish after session recovery or an explicit
   // hide. Never let that late response replace the active session.
@@ -740,6 +797,7 @@ async function createRoom(options) {
   latestLobbyState = null;
   window.RedlineStartFlow?.roomCreated?.(gameId); // 之後任何失敗都從這個房間重試
   saveRedlineSession(creatorName, nameAuto);
+  window.RedlineDirectory?.created();
   markPlayerNameUsed();
   const roomInput = document.getElementById('roomId');
   if (roomInput) {
@@ -752,53 +810,79 @@ async function createRoom(options) {
   return enterCreatedRoom(isCurrent); // Joy-Con 配對到多支：新增 P2～Pn 本機席位並依序綁定，成功才進陣營畫面
 }
 
-async function chooseFaction(factionId) {
+function startingTowns(option) {
+  const towns = new Map();
+  for (const group of option?.base_options || []) {
+    for (const town of option.base_resolved?.[group] ?? [group]) {
+      if (!towns.has(town)) towns.set(town, group);
+    }
+  }
+  return towns;
+}
+
+function chooseFaction(factionId) {
   lobbyTransientStatus = null;
   pendingFactionChoice = factionId;
-  pendingFactionBaseGroup = null;
-  const opt = factionOptionById(factionId);
-  const baseOptions = opt?.base_options || [];
-  const baseResolved = opt?.base_resolved || {};
-  if (baseOptions.length === 1) {
-    const only = baseOptions[0];
-    const towns = baseResolved[only] || [only];
-    pendingFactionBaseChoice = towns.length === 1 ? towns[0] : null;
-    pendingFactionBaseGroup = towns.length === 1 ? only : null;
-  } else {
-    pendingFactionBaseChoice = null;
+  const towns = startingTowns(factionOptionById(factionId));
+  pendingFactionBaseChoice = towns.size === 1 ? towns.keys().next().value : null;
+  renderFactionPicker();
+}
+
+function factionDraft(lobby) {
+  const required = lobby.required_faction_by_player?.[playerId];
+  const taken = new Set(Object.entries(lobby.factions || {})
+    .filter(([id]) => id !== playerId).map(([, faction]) => factionCategoryOf(faction)));
+  function categoryError(id) {
+    if (id === 'red_army' && lobby.ai_red_army) return 'AI 紅軍已啟用，紅軍席位由電腦控制，玩家不可選擇';
+    if (required && id !== factionCategoryOf(required)) return '房間尚無紅軍；最後一個席位只能選擇紅軍';
+    if (taken.has(id)) return '其他玩家已選擇此陣營，請重新選擇';
+    return '';
   }
-  await renderFactionPicker();
+
+  const category = pendingFactionCategory;
+  const option = category?.options.find(opt => opt.id === pendingFactionChoice);
+  const towns = startingTowns(option);
+  const base = pendingFactionBaseChoice;
+  const redTowns = startingTowns(factionOptionById('red_army'));
+  function townError(town) {
+    if (option?.id !== 'red_army' && redTowns.size === 1 && redTowns.has(town)) {
+      return '此根據地保留給紅軍，請改選其他城鎮';
+    }
+    return Object.entries(lobby.bases || {}).some(([id, other]) => id !== playerId && other === town)
+      ? '此根據地已被其他玩家選擇，請重新選擇' : '';
+  }
+
+  let hint = category ? categoryError(category.id) : required
+    ? '房間尚無紅軍；你是最後一個席位，只能選擇紅軍陣營。' : '請先選擇你的陣營';
+  if (!hint && !option) hint = category.id === 'taiwan' ? '請選擇臺灣路線：綠線或藍線' : '請選擇具體陣營';
+  if (!hint && option.base_options?.length) hint = towns.has(base) ? townError(base) : '請選擇根據地';
+  const selection = hint ? null : { faction_id: option.id, base_name: base };
+  return { option, towns, base, categoryError, townError, hint, selection };
 }
 
 async function confirmFactionChoice() {
-  if (!pendingFactionChoice) return;
-  const selectedOption = factionOptionById(pendingFactionChoice);
-  const baseOptions = selectedOption?.base_options || [];
-  const baseResolved = selectedOption?.base_resolved || {};
-  let chosenBase = pendingFactionBaseChoice;
-  if (!chosenBase && baseOptions.length === 1) {
-    const only = baseOptions[0];
-    const resolvedOnly = baseResolved[only];
-    const towns = Array.isArray(resolvedOnly) && resolvedOnly.length ? resolvedOnly : [only];
-    chosenBase = towns[0] || only;
+  if (!factionPickerModalOpen || factionSubmitting) return;
+  const { selection } = factionDraft(latestLobbyState);
+  if (!selection) return;
+  factionSubmitting = true;
+  document.getElementById('confirmFactionBtn').disabled = true;
+  try {
+    const res = await fetch('/choose-faction', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ game_id: gameId, player_id: playerId, resume_token: resumeToken, ...selection }),
+    });
+    const data = await res.json();
+    if (data.error) {
+      await refreshLobbyState(playerMessageZhTw(data.error));
+      return;
+    }
+    closeFactionPickerModal();
+    await refreshLobbyState('陣營已確認，請按下準備。');
+  } finally {
+    factionSubmitting = false;
+    if (factionPickerModalOpen) renderFactionPicker();
   }
-  const res = await fetch('/choose-faction', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ game_id: gameId, player_id: playerId, resume_token: resumeToken, faction_id: pendingFactionChoice, base_name: chosenBase })
-  });
-  const data = await res.json();
-  if (data.error) {
-    updateLobbyStatus(playerMessageZhTw(data.error));
-    return;
-  }
-  pendingFactionChoice = null;
-  pendingFactionBaseChoice = null;
-  pendingFactionBaseGroup = null;
-  pendingFactionCategory = null;
-  closeFactionPickerModal();
-  await refreshLobbyState('陣營已確認，請按下準備。');
-  await renderFactionPicker();
 }
 
 function factionCategoryOf(factionId) {
@@ -1284,8 +1368,8 @@ function renderFactionDetails(factionId, selectedBaseName = null, selectedBaseGr
     return;
   }
 
-  const activeDetailBase = selectedBaseName || pendingFactionBaseChoice;
-  const activeDetailBaseGroup = selectedBaseGroupName || pendingFactionBaseGroup;
+  const activeDetailBase = selectedBaseName;
+  const activeDetailBaseGroup = selectedBaseGroupName;
   const detailSource = (activeDetailBase && opt.variant_details)
     ? (opt.variant_details[activeDetailBase] || null)
     : null;
@@ -1349,20 +1433,16 @@ async function openFactionPickerModal() {
   const lobbyRes = latestLobbyState || await refreshLobbyState();
   if (!lobbyRes || lobbyRes.error) return false;
 
-  const confirmedFaction = (lobbyRes.factions || {})[playerId] || null;
-  const confirmedBase = (lobbyRes.bases || {})[playerId] || null;
-  if (!pendingFactionChoice && confirmedFaction) pendingFactionChoice = confirmedFaction;
-  if (!pendingFactionBaseChoice && confirmedBase) pendingFactionBaseChoice = confirmedBase;
-  if (!pendingFactionCategory && pendingFactionChoice) {
-    pendingFactionCategory = availableFactionCategories.find(category =>
-      (category.options || []).some(option => option.id === pendingFactionChoice)
-    ) || null;
-  }
+  pendingFactionChoice = lobbyRes.factions?.[playerId] || null;
+  pendingFactionBaseChoice = lobbyRes.bases?.[playerId] || null;
+  pendingFactionCategory = availableFactionCategories.find(category =>
+    category.options.some(option => option.id === pendingFactionChoice)
+  ) || null;
 
   factionPickerModalOpen = true;
   factionPickerPadPhase = 'faction'; // 每次開啟都從陣營階段開始（Joy-Con）
   factionDetailScrollKey = null; // 重新開啟：右側資訊從頂端開始
-  await renderFactionPicker();
+  renderFactionPicker();
   const panel = document.getElementById('factionPicker');
   if (panel) {
     panel.style.display = 'flex';
@@ -1374,6 +1454,9 @@ async function openFactionPickerModal() {
 
 function closeFactionPickerModal() {
   factionPickerModalOpen = false;
+  pendingFactionCategory = null;
+  pendingFactionChoice = null;
+  pendingFactionBaseChoice = null;
   setFactionPickerPadPhase('faction');
   const panel = document.getElementById('factionPicker');
   if (panel) {
@@ -1384,7 +1467,7 @@ function closeFactionPickerModal() {
   factionPickerReturnFocus = null;
 }
 
-async function renderFactionPicker() {
+function renderFactionPicker() {
   const panel = document.getElementById('factionPicker');
   const info = document.getElementById('factionPickerInfo');
   const list = document.getElementById('factionList');
@@ -1394,146 +1477,58 @@ async function renderFactionPicker() {
   const confirmBtn = document.getElementById('confirmFactionBtn');
   if (!panel || !info || !list || !variants || !bases || !confirmBar || !confirmBtn || !gameId || !playerId) return;
 
-  const [lobbyRes] = await Promise.all([
-    fetch(`/lobby/${gameId}`).then(r => r.json()),
-    loadFactions(),
-  ]);
-
-  panel.style.display = factionPickerModalOpen ? 'flex' : 'none';
-  panel.setAttribute('aria-hidden', factionPickerModalOpen ? 'false' : 'true');
-  const chosen = lobbyRes.factions || {};
-  const chosenBases = lobbyRes.bases || {};
-  const occupiedBases = new Set(
-    Object.entries(chosenBases)
-      .filter(([pid]) => pid !== playerId)
-      .map(([, baseName]) => baseName)
-      .filter(Boolean)
-  );
-  renderLobbyRoster(lobbyRes);
-  const confirmed = chosen[playerId] || null;
-  const confirmedBase = chosenBases[playerId] || null;
-  const activeChoice = pendingFactionChoice || confirmed;
-  const activeOptionForSelection = activeChoice ? factionOptionById(activeChoice) : null;
-  const impliedBaseOptions = activeOptionForSelection?.base_options || [];
-  const impliedBaseResolved = activeOptionForSelection?.base_resolved || {};
-  const impliedBase = impliedBaseOptions.length === 1
-    ? ((impliedBaseResolved[impliedBaseOptions[0]] || [impliedBaseOptions[0]]).length === 1
-      ? (impliedBaseResolved[impliedBaseOptions[0]] || [impliedBaseOptions[0]])[0]
-      : null)
-    : null;
-  const activeBase = pendingFactionBaseChoice || confirmedBase || impliedBase;
-  const inferredBaseGroup = activeBase
-    ? impliedBaseOptions.find(baseName => (impliedBaseResolved[baseName] || [baseName]).includes(activeBase)) || null
-    : null;
-  const activeBaseGroup = pendingFactionBaseGroup || inferredBaseGroup || (impliedBase ? impliedBaseOptions[0] : null);
-  const requiredFaction = (lobbyRes.required_faction_by_player || {})[playerId] || null;
-  if (requiredFaction === 'red_army' && activeChoice && activeChoice !== 'red_army') {
-    pendingFactionCategory = null;
-    pendingFactionChoice = null;
-    pendingFactionBaseChoice = null;
-    pendingFactionBaseGroup = null;
-  }
-  const activeBaseTaken = !!activeBase && occupiedBases.has(activeBase);
-  info.textContent = requiredFaction === 'red_army'
-    ? '房間尚無紅軍；你是最後一個席位，只能選擇紅軍陣營。'
-    : activeChoice
-      ? `目前陣營：${factionDisplayName(activeChoice)}${activeBase ? `｜根據地：${baseDisplayName(activeBase)}${activeBaseTaken ? '（已被其他玩家選擇）' : ''}` : (activeBaseGroup ? `｜根據地類別：${baseDisplayName(activeBaseGroup)}` : '')}`
-      : '請先選擇你的陣營';
-
+  const { option, towns, base, categoryError, townError, hint, selection } = factionDraft(latestLobbyState);
+  const activeChoice = option?.id;
+  const description = activeChoice
+    ? `目前陣營：${factionDisplayName(activeChoice)}${base ? `｜根據地：${baseDisplayName(base)}` : ''}` : '';
+  info.textContent = [description, hint].filter(Boolean).join('｜');
   list.innerHTML = '';
   variants.innerHTML = '';
   variants.style.display = 'none';
   bases.innerHTML = '';
   bases.style.display = 'none';
-  const currentActiveOption = activeOptionForSelection;
-  const needsBaseChoice = !!(activeChoice && currentActiveOption?.base_options?.length);
-  const readyForConfirm = !!activeChoice && (!requiredFaction || activeChoice === requiredFaction) && (!needsBaseChoice || (!!activeBase && !activeBaseTaken));
-  confirmBar.style.display = readyForConfirm ? 'block' : 'none';
-  confirmBtn.disabled = !readyForConfirm;
+  confirmBar.style.display = selection ? 'block' : 'none';
+  confirmBtn.disabled = !selection || factionSubmitting;
   confirmBtn.onclick = confirmFactionChoice;
-  renderFactionDetails(activeChoice, activeBase, activeBaseGroup);
+  renderFactionDetails(activeChoice, base, towns.get(base));
 
-  const takenCategories = new Set(
-    Object.entries(chosen)
-      .filter(([pid]) => pid !== playerId)
-      .map(([, fid]) => factionCategoryOf(fid))
-  );
-
-  const aiRedArmyEnabled = !!lobbyRes.ai_red_army;
   availableFactionCategories.forEach(category => {
     const btn = document.createElement('button');
-    const isSelectedCategory = activeChoice && factionCategoryOf(activeChoice) === category.id;
-    const blockedByAi = aiRedArmyEnabled && category.id === 'red_army';
+    const isSelectedCategory = pendingFactionCategory?.id === category.id;
     btn.className = `faction-choice-btn faction-primary-btn${isSelectedCategory ? ' active' : ''}`;
     btn.textContent = category.label;
-    btn.disabled = takenCategories.has(category.id) || (!!requiredFaction && category.id !== factionCategoryOf(requiredFaction)) || blockedByAi;
-    btn.title = blockedByAi
-      ? 'AI 紅軍已啟用，紅軍席位由電腦控制，玩家不可選擇'
-      : requiredFaction && category.id !== factionCategoryOf(requiredFaction)
-        ? '房間尚無紅軍；最後一個席位只能選擇紅軍'
-        : '';
-    btn.onclick = async () => {
+    btn.title = categoryError(category.id);
+    btn.disabled = !!btn.title;
+    btn.onclick = () => {
       pendingFactionCategory = category;
-      pendingFactionChoice = category.mode === 'direct' ? category.options[0].id : null;
-      pendingFactionBaseChoice = null;
-      pendingFactionBaseGroup = null;
-      await renderFactionPicker();
+      chooseFaction(category.mode === 'direct' ? category.options[0].id : null);
     };
     list.appendChild(btn);
   });
 
-  if (pendingFactionCategory) {
-    const currentOption = (pendingFactionCategory.options || []).find(opt => opt.id === pendingFactionChoice) || null;
-
-    if (pendingFactionCategory.mode !== 'direct') {
-      variants.innerHTML = '';
-      variants.style.display = 'flex';
-      pendingFactionCategory.options.forEach(opt => {
-        const optId = opt.id;
-        const isSelectedVariant = activeChoice === optId;
-        const vbtn = document.createElement('button');
-        vbtn.className = `faction-choice-btn faction-variant-btn${isSelectedVariant ? ' active' : ''}`;
-        vbtn.textContent = `${opt.variant || opt.name || opt.id}`;
-        vbtn.onclick = async () => {
-          await chooseFaction(optId);
-        };
-        variants.appendChild(vbtn);
-      });
-    }
-
-    const baseOptions = currentOption?.base_options || [];
-    const baseResolved = currentOption?.base_resolved || {};
-    if (baseOptions.length) {
-      bases.innerHTML = '';
-      bases.style.display = 'flex';
-
-      const directBaseChoices = [];
-      const seenTowns = new Set();
-      baseOptions.forEach(baseGroup => {
-        const resolvedTowns = baseResolved[baseGroup] || [baseGroup];
-        resolvedTowns.forEach(town => {
-          if (seenTowns.has(town)) return;
-          seenTowns.add(town);
-          directBaseChoices.push({baseGroup, town});
-        });
-      });
-
-      directBaseChoices.forEach(({baseGroup, town}) => {
-        const bbtn = document.createElement('button');
-        const isSelectedTown = activeBase === town;
-        bbtn.className = `base-choice-btn${isSelectedTown ? ' active' : ''}`;
-        bbtn.dataset.baseTown = town;
-        bbtn.textContent = baseDisplayName(town);
-        bbtn.disabled = occupiedBases.has(town);
-        bbtn.title = bbtn.disabled ? '此根據地已被其他玩家選擇' : '';
-        bbtn.onclick = async () => {
-          pendingFactionBaseGroup = baseGroup;
-          pendingFactionBaseChoice = town;
-          await renderFactionPicker();
-        };
-        bases.appendChild(bbtn);
-      });
-    }
+  if (pendingFactionCategory && pendingFactionCategory.mode !== 'direct') {
+    variants.style.display = 'flex';
+    pendingFactionCategory.options.forEach(opt => {
+      const vbtn = document.createElement('button');
+      vbtn.className = `faction-choice-btn faction-variant-btn${activeChoice === opt.id ? ' active' : ''}`;
+      vbtn.textContent = opt.variant || opt.name || opt.id;
+      vbtn.onclick = () => chooseFaction(opt.id);
+      variants.appendChild(vbtn);
+    });
+  }
+  if (towns.size) bases.style.display = 'flex';
+  for (const town of towns.keys()) {
+    const bbtn = document.createElement('button');
+    bbtn.className = `base-choice-btn${base === town ? ' active' : ''}`;
+    bbtn.dataset.baseTown = town;
+    bbtn.textContent = baseDisplayName(town);
+    bbtn.title = townError(town);
+    bbtn.disabled = !!bbtn.title;
+    bbtn.onclick = () => {
+      pendingFactionBaseChoice = town;
+      renderFactionPicker();
+    };
+    bases.appendChild(bbtn);
   }
   applyFactionPickerPadPhase();
 }
@@ -1663,11 +1658,8 @@ function runFactionPickerPadCommand(command, focusedEl) {
         }
         const town = pendingFactionBaseChoice;
         pendingFactionBaseChoice = null;
-        pendingFactionBaseGroup = null;
-        runFactionPickerPadStep(async () => {
-          await renderFactionPicker();
-          if (factionPickerModalOpen) enterFactionPickerPadPhase('base', town);
-        });
+        renderFactionPicker();
+        enterFactionPickerPadPhase('base', town);
         return true;
       }
       if (phase === 'base') { enterFactionPickerPadPhase(factionPickerPadHasVariants() ? 'variant' : 'faction'); return true; }
@@ -1690,44 +1682,68 @@ window.RedlineFactionPickerPad = {
 };
 
 async function joinRoom() {
-  gameId = (document.getElementById('roomId')?.value || '').trim();
+  if (enteringRoom || leavingHome) return;
+  const listing = window.RedlineDirectory?.selection();
+  const target = (document.getElementById('roomId')?.value || '').trim();
   lobbyTransientStatus = null;
   const roomInput = document.getElementById('roomId');
-  if (roomInput) roomInput.value = gameId;
+  if (roomInput) roomInput.value = target;
   syncLobbyRoomCode();
-  if (!gameId) {
+  if (!target && !listing) {
     updateLobbyStatus('請先把房間代碼貼到「建立 / 加入房間代碼」欄位，再按進入作戰室。');
     return;
   }
   const name = document.getElementById('playerName').value;
   const nameAuto = playerNameIsSystemDefault();
 
-  const savedSession = storedRedlineSessions()[gameId] || null;
-  const payload = {game_id: gameId, name, device_id: redlineDeviceId()};
+  if (listing) {
+    const data = await window.RedlineDirectory.join(listing, name, redlineDeviceId());
+    if (!data) return;
+    return enterJoinedRoom(data.game_id, data, name, nameAuto, listing.room.listing_id);
+  }
+  const savedSession = storedRedlineSessions()[target] || null;
+  const payload = {game_id: target, name, device_id: redlineDeviceId()};
   if (savedSession?.player_id && savedSession?.resume_token) {
     payload.player_id = savedSession.player_id;
     payload.resume_token = savedSession.resume_token;
-  } else if (playerId && resumeToken) {
+  } else if (target === gameId && playerId && resumeToken) {
     payload.player_id = playerId;
     payload.resume_token = resumeToken;
   }
 
-  const res = await fetch('/join', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload)
-  });
-
-  const data = await res.json();
+  let data;
+  enteringRoom = true;
+  try {
+    const res = await fetch('/join', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    data = await res.json();
+  } finally {
+    enteringRoom = false;
+  }
   if (data.error) {
+    if (payload.player_id && data.error === 'Player not found in lobby') {
+      removeRedlineSession(target, payload.player_id);
+      updateLobbyStatus('原席位已釋出。請再按「進入作戰室」加入新席位。');
+      return;
+    }
     updateLobbyStatus(playerMessageZhTw(data.error));
     return;
   }
 
+  return enterJoinedRoom(target, data, name, nameAuto);
+}
+
+async function enterJoinedRoom(target, data, name, nameAuto, listingId) {
+  gameId = target;
+  document.getElementById('roomId').value = target;
+  syncLobbyRoomCode();
   playerId = data.player_id;
   resumeToken = data.resume_token;
   latestLobbyState = null;
-  saveRedlineSession(name, nameAuto);
+  saveRedlineSession(name, nameAuto, listingId);
   markPlayerNameUsed();
   await loadFactions();
   startLobbySync();
@@ -1787,6 +1803,7 @@ function flushPendingOutboundActions() {
 }
 
 function connect(options = {}) {
+  window.RedlineDirectory?.stopHosting();
   stopLobbySync();
   if (!gameId || !playerId || leavingHome) return;
   clearHomeMark();
@@ -2149,10 +2166,12 @@ function openCardTargetModal(index, cardName, targetLabel) {
   return true;
 }
 
+function turnPlayerId(state) {
+  return window.RedlineHotSeatCore.currentPlayer(state)?.id;
+}
+
 function isMyTurnState(state = window.lastGameState) {
-  const players = state?.players || [];
-  const me = players.find(p => p.id === playerId);
-  return !!(me && state?.current_player === me.name);
+  return !!playerId && turnPlayerId(state) === playerId;
 }
 
 function isSatisfiedStaleEventBuildChoice(state = window.lastGameState) {
@@ -2213,7 +2232,7 @@ function recordSupportCardPlayAttempt(cardName, mode, state = window.lastGameSta
     gameId,
     playerId,
     turn: state.turn_number ?? state.turn ?? null,
-    currentPlayer: state.current_player || '',
+    currentPlayer: turnPlayerId(state),
   };
 }
 
@@ -3306,7 +3325,7 @@ function openEthnicRitualGuessModal() {
 
 function strategicMapUrl() {
   const url = new URL('/static/leaflet_game_map.html', window.location.origin);
-  url.searchParams.set('v', 'map-focus-bold-20261029');
+  url.searchParams.set('v', 'game-port-1');
   if (gameId) url.searchParams.set('gameId', gameId);
   if (playerId) url.searchParams.set('playerId', playerId);
   return url.toString();
@@ -3400,7 +3419,7 @@ function renderFactionActionPanel(state) {
   const me = state.players?.find(p => p.id === playerId) || null;
   const phase = String(state.turn_phase || '').toLowerCase();
   const inAction = phase === 'action';
-  const isMine = state.current_player && me && state.current_player === me.name;
+  const isMine = isMyTurnState(state);
   const faction = me?.faction || '';
   const factionActionUsed = !!state.faction_action_used;
   const hasActivePendingChoice = !!(state.pending_choice && me && state.pending_choice.player_id === me.id);
@@ -3544,7 +3563,7 @@ function trustedSupportCardPlayAttempt(state) {
   const attempt = latestSupportCardPlayAttempt;
   if (!attempt || attempt.gameId !== gameId || attempt.playerId !== playerId) return null;
   if (attempt.turn !== (state.turn_number ?? state.turn ?? null)) return null;
-  if (attempt.currentPlayer !== (state.current_player || '')) return null;
+  if (attempt.currentPlayer !== turnPlayerId(state)) return null;
   const me = (state.players || []).find(player => player.id === playerId) || null;
   if (!me || !(me.hand || []).includes(attempt.cardName)) return null;
   return attempt;
@@ -3557,7 +3576,7 @@ function showSupportNoTargetModal(state) {
     if (lastShownSupportNoTargetAttemptSequence === supportCardPlayAttemptSequence) return true;
     lastShownSupportNoTargetAttemptSequence = supportCardPlayAttemptSequence;
   } else {
-    const fallbackKey = [gameId, playerId, state.turn_number ?? state.turn ?? '', state.current_player || '', state.error].join('|');
+    const fallbackKey = [gameId, playerId, state.turn_number ?? state.turn ?? '', turnPlayerId(state), state.error].join('|');
     if (lastShownSupportNoTargetFallbackKey === fallbackKey) return true;
     lastShownSupportNoTargetFallbackKey = fallbackKey;
   }
@@ -3695,7 +3714,7 @@ document.addEventListener('keydown', event => {
 function showPlayerErrorModal(state, message) {
   const errorKey = JSON.stringify([
     state.turn_number ?? state.turn ?? null,
-    state.current_player || '',
+    turnPlayerId(state),
     state.error || message || '',
     state.pending_choice?.choice_key || '',
     outboundActionSequence,
@@ -3716,7 +3735,7 @@ function closeSharedFactionActionResultOnTurnHandoff(state) {
   const active = activeSharedFactionActionResult;
   if (!active) return;
   const gameChanged = active.gameId !== gameId;
-  const currentPlayerChanged = active.currentPlayer !== (state.current_player || '');
+  const currentPlayerChanged = active.currentPlayer !== turnPlayerId(state);
   if (!gameChanged && !currentPlayerChanged) return;
 
   const modal = document.getElementById('unavailableActionModal');
@@ -3785,7 +3804,7 @@ function renderFactionActionResult(state, faction) {
   if (SHARED_RESULT_MODAL_ACTION_NAMES.has(result?.name) && message) {
     const resultKey = JSON.stringify([
       state.turn_number ?? state.turn ?? null,
-      state.current_player || '',
+      turnPlayerId(state),
       result,
     ]);
     const usesSharedResultModal = SHARED_RESULT_MODAL_ACTION_NAMES.has(result.name) && !result.unavailable;
@@ -3798,7 +3817,7 @@ function renderFactionActionResult(state, faction) {
         showActionMessageModal(title, message);
         activeSharedFactionActionResult = {
           gameId,
-          currentPlayer: state.current_player || '',
+          currentPlayer: turnPlayerId(state),
           title,
         };
       } else {
@@ -3984,7 +4003,7 @@ function renderPlayerStatusCards(state) {
         }).join('')
       : '<span class="player-status-discard-empty">無</span>';
     const moves = player.moves_left ?? 0;
-    const isCurrent = state.current_player === player.name;
+    const isCurrent = turnPlayerId(state) === player.id;
     const factionName = factionDisplayName(player.faction);
     const baseName = playerBaseName(player);
     const initial = escapeHtml(String(player.name || '?').slice(0, 1).toUpperCase());
@@ -4396,6 +4415,8 @@ function anotherModalIsVisible() {
 function maybeOpenJoyconFirstCommandHelp(state = window.lastGameState) {
   joyconFirstCommandHelpTimer = null;
   if (!state || !gameId || !playerId || joyconFirstCommandHelpWasShown()) return;
+  // A timer queued on the last turn can fire after the victory dialog is minimized.
+  if (state.game_phase === 'finished' || window.lastGameState?.game_phase === 'finished') return;
   const mode = knownJoyconControlMode();
   if (!mode) {
     requestJoyconControlMode();
@@ -4564,7 +4585,8 @@ function renderVictoryModal(state) {
     return;
   }
   const players = state.players || [];
-  const winnerPlayer = players.find(p => p.name === winner)
+  const winnerPlayer = players.find(p => state.winner_player_id && p.id === state.winner_player_id)
+    || players.find(p => p.name === winner)
     || (winner === 'red_army' ? players.find(p => p.faction === 'red_army') : null);
   const winnerFaction = winnerPlayer?.faction || (winner === 'red_army' ? 'red_army' : null);
   const winnerColor = factionNameColor(winnerFaction) || '#e5ecf5';
@@ -4640,7 +4662,7 @@ function renderVictoryModal(state) {
     const insideWall = orgCounts.inside_wall ?? 0;
     const outsideWall = orgCounts.outside_wall ?? Math.max(0, totalOrgs - insideWall);
     const color = factionNameColor(p.faction) || '#e5ecf5';
-    const isWinner = winnerPlayer ? p.name === winnerPlayer.name : false;
+    const isWinner = p === winnerPlayer;
     return `
       <div class="victory-summary-row${isWinner ? ' winner-row' : ''}">
         <span class="victory-player-name" style="color:${color}">${escapeHtml(p.name)}${isWinner ? '&nbsp;🏆' : ''}</span>
@@ -4827,14 +4849,15 @@ function localizePeerActionNoticeText({ actor, text, playerNames = [] }) {
 
 function findLatestPeerActionSinceIndex(state, fromIndex) {
   const entries = state.action_log || [];
-  const others = (state.players || []).filter(p => p.id !== playerId);
-  if (!others.length) return null;
+  const players = state.players || [];
   for (let i = entries.length - 1; i >= fromIndex; i--) {
     const raw = entries[i];
     if (typeof raw !== 'string') continue;
     const stripped = raw.replace(/^\[Turn \d+\]\s*/, '');
-    const actor = others.find(p => p.name && stripped.startsWith(p.name));
-    if (!actor) continue;
+    // Legacy log lines contain names, not seat IDs. Never attribute an ambiguous line to a peer.
+    const matches = players.filter(p => p.name && stripped.startsWith(p.name));
+    if (matches.length !== 1 || matches[0].id === playerId) continue;
+    const actor = matches[0];
     let cardName = null;
     let bestLength = 0;
     const catalog = cardPresentationCatalog || {};
@@ -4874,8 +4897,7 @@ function renderPeerActionNotice(state) {
     return;
   }
 
-  const me = (state.players || []).find(p => p.id === playerId);
-  if (me && state.current_player === me.name) {
+  if (isMyTurnState(state)) {
     // 前一位玩家的廣播不應擋住本人新回合；連縮小狀態一併收掉，且消耗到最新 log，
     // 避免之後切回等待狀態時又重播上一回合的舊通知。
     closePeerActionNotice(entries);
@@ -4944,7 +4966,7 @@ async function render(state) {
 
   const detailFactionId = me?.faction || pendingFactionChoice || null;
   const detailBaseName = me?.base || pendingFactionBaseChoice || null;
-  renderFactionDetails(inBaseSelection ? null : detailFactionId, detailBaseName, pendingFactionBaseGroup);
+  renderFactionDetails(inBaseSelection ? null : detailFactionId, detailBaseName);
   renderMyFactionView(state);
   renderMyEraStageView(state);
   renderFactionActionPanel(state);
@@ -4973,7 +4995,7 @@ async function render(state) {
     const phaseLabel = String(state.turn_phase || '').toLowerCase() === 'action' ? '行動' : String(state.turn_phase || '').toLowerCase() === 'event' ? '事件結算' : String(state.turn_phase || '').toLowerCase() === 'end' ? '購買' : state.turn_phase;
     hudMainRow.innerHTML = `
       <span class="hud-chip hud-chip-primary">回合 ${state.turn}</span>
-      <span class="hud-chip">當前玩家 <span${(() => { const f = (state.players || []).find(p => p.name === state.current_player)?.faction; const c = factionNameColor(f); return c ? ` style="color:${c};font-weight:700"` : ''; })()}>${escapeHtml(state.current_player)}</span></span>
+      <span class="hud-chip">當前玩家 <span${(() => { const f = window.RedlineHotSeatCore.currentPlayer(state)?.faction; const c = factionNameColor(f); return c ? ` style="color:${c};font-weight:700"` : ''; })()}>${escapeHtml(state.current_player)}</span></span>
       <span class="hud-chip hud-chip-resource">資金 ${myMoney}</span>
       <span class="hud-chip hud-chip-resource">宣傳 ${myPropaganda}</span>
       <span class="hud-chip">移動 ${myMoves}</span>

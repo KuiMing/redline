@@ -63,6 +63,7 @@
 - `shared-actions/`：共享組織、共享拆除、合作談判、共享勝利與勝利條件驗證。
 - `safehouse/`：安全屋地圖 highlight / zoom / build range 驗證截圖。
 - `lobby/`：多人 lobby、ready sync 與房間 UI 截圖。
+- `cloudflare/`：[Worker 驗收與回復](cloudflare/WORKER_VALIDATION.md)，包含本機重建、休眠、成本假設和外部驗證限制。
 - `map-ui/`：Leaflet / strategic map UI 截圖。
 - `setup-ui/`：初始基地選擇與 setup 規則 UI 截圖。
 - `design/`：設計規格與參考資料。

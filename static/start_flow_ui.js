@@ -35,7 +35,11 @@
   const ctlState = () => { try { return ctlApi() ? ctlApi().getState() : null; } catch { return null; } };
   const CtlCore = () => window.RedlineControllerCore || null;
   const lobbyEl = () => $('lobby');
-  const setFlow = value => { const el = lobbyEl(); if (el) { if (value) el.dataset.flow = value; else delete el.dataset.flow; } };
+  const setFlow = value => {
+    if (value !== 'start') window.RedlineDirectory?.browse(false);
+    const el = lobbyEl();
+    if (el) { if (value) el.dataset.flow = value; else delete el.dataset.flow; }
+  };
 
   function controllerName(id) {
     const cs = ctlState();
@@ -275,6 +279,7 @@
     if (lobby) lobby.dataset.startStep = step;
     $('sfEntry').hidden = step !== 'entry';
     $('sfSetup').hidden = step !== 'setup';
+    window.RedlineDirectory?.browse(step === 'entry');
     if (step === 'entry') { closeAllListeners(); sf.pairing = Core.createPairing(Core.maxControllers(false)); sf.status = ''; }
     render();
     if (moveFocus) focusEl(step === 'setup' ? $('sfSetupTitle') : $('sfTitle'));
@@ -386,7 +391,7 @@
     sf.pending = {
       settings,
       controllers,
-      createRequestId: settings.control_mode === 'joycon' ? createRequestId() : null,
+      createRequestId: settings.control_mode === 'joycon' || window.RedlineDirectory ? createRequestId() : null,
     };
     try { sessionStorage.setItem(PAIRING_KEY, JSON.stringify({ controllers })); } catch { /* ignore */ }
     $('startFlow').hidden = true;
@@ -397,6 +402,7 @@
     applyRoomDisplay(Core.settingsSummary(settings));
     $('roomSettingsHint').textContent = '輸入行動代號後按「建立作戰室」，房主設定會由伺服器保存。';
     const joy = settings.control_mode === 'joycon';
+    window.RedlineDirectory?.prepare(!joy);
     setJoyconLobby(joy);
     syncPreRoomAiSeat(settings.ai_red_army);
     sf.pending.auto = joy;
@@ -514,6 +520,11 @@
     catch { err.textContent = '無法連線到伺服器，請再試一次。'; return; }
     if (!data || data.error) { err.textContent = typeof playerMessageZhTw === 'function' ? playerMessageZhTw((data && data.error) || 'Game not found') : '找不到房間。'; return; }
     if (data.started) { err.textContent = '這個房間已經開始遊戲，無法加入。'; return; }
+    if ($('startFlow').hidden || $('sfEntry').hidden) return;
+    selectRoom(code, data);
+  }
+
+  function selectRoom(code, data) {
     closeAllListeners();
     sf.pending = null;
     hideAuto();
@@ -525,7 +536,9 @@
     const room = $('roomId');
     if (room) { room.value = code; room.readOnly = true; if (typeof syncLobbyRoomCode === 'function') syncLobbyRoomCode(); }
     onRoomSettings(data);
-    $('roomSettingsHint').textContent = '以房主設定進行；輸入行動代號後按「進入作戰室」。';
+    $('roomSettingsHint').textContent = code ? '以房主設定進行；輸入行動代號後按「進入作戰室」。'
+      : `作戰室 · ${data.label}｜真人 ${data.human_count} / ${data.human_capacity}${data.requires_red_army ? '｜最後一席須選紅軍' : ''}`;
+    if (!code) updateLobbyStatus('輸入行動代號後按「進入作戰室」，確認加入才會佔用席位。');
     // 欄位預設值 host 是房主的代號；加入者要輸入自己的行動代號，不能預設成現有房主。
     const nameInput = $('playerName');
     if (nameInput) {
@@ -645,7 +658,7 @@
   }
 
   window.RedlineStartFlow = {
-    show, pendingCreate, afterCreate, roomCreated, entered, autoSetupActive, hasPendingProvision, onRoomSettings,
+    show, selectRoom, pendingCreate, afterCreate, roomCreated, entered, autoSetupActive, hasPendingProvision, onRoomSettings,
     /** 流程已被既有 session 取代（恢復連線、proof URL）：不顯示開始畫面。 */
     hide: () => { closeAllListeners(); sf.pending = null; hideAuto(); const f = $('startFlow'); if (f) f.hidden = true; syncStartNav(); setFlow(null); },
     // 除錯／E2E
