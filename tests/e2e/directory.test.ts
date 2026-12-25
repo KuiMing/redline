@@ -89,7 +89,7 @@ describe.runIf(runtime === "worker")("public rooms", () => {
     expect((await view(guest)).players).toEqual(state.players);
   }, 60_000);
 
-  test("rejects stale listings, preserves names and leaves unready seats in place", async () => {
+  test("rejects stale listings and lets the host remove an offline guest", async () => {
     const [host, guest, third] = await Promise.all([open(), open(), open()]);
     await create(host);
     await listed(guest).click();
@@ -107,8 +107,45 @@ describe.runIf(runtime === "worker")("public rooms", () => {
     await third.locator(".public-room", { hasText: "2 / 4" }).waitFor();
     await host.locator("#lobbyRoster", { hasText: "Guest" }).waitFor();
     expect(await host.locator("#startGameBtn").isDisabled()).toBe(true);
+    host.once("dialog", dialog => dialog.accept());
+    await host.getByRole("button", { name: /移除.*Guest/ }).click();
+    await third.locator(".public-room", { hasText: "1 / 4" }).waitFor();
+    await host.locator("#lobbyRoster", { hasText: "Guest" }).waitFor({ state: "hidden" });
     await host.locator("#listingToggle").click();
     await listed(third).waitFor({ state: "detached" });
+  }, 45_000);
+
+  test("guests can give up their seat, and a removed guest returns home without a stale seat", async () => {
+    const [host, guest] = await Promise.all([open(), open()]);
+    await create(host);
+    const join = async () => {
+      await listed(guest).filter({ hasText: "加入" }).click();
+      await guest.fill("#playerName", "Visitor");
+      await guest.click("#joinRoomBtn");
+      await guest.click("#closeFactionPickerBtn");
+      return seat(guest);
+    };
+    const first = await join();
+    const leave = guest.getByRole("button", { name: "退出房間" });
+    expect(await guest.getByRole("button", { name: /移除/ }).count()).toBe(0);
+    guest.once("dialog", dialog => dialog.dismiss());
+    await leave.click();
+    expect(await seat(guest)).toBe(first);
+    guest.once("dialog", dialog => dialog.accept());
+    await leave.click();
+    await guest.locator("#sfCreateHuman").waitFor();
+    expect(await guest.inputValue("#sfRoomCode")).toBe("");
+    await host.locator("#lobbyRoster", { hasText: "Visitor" }).waitFor({ state: "hidden" });
+    expect(await join()).not.toBe(first);
+
+    host.once("dialog", dialog => dialog.accept());
+    await host.getByRole("button", { name: /移除.*Visitor/ }).click();
+    await guest.locator("#sfCreateHuman").waitFor();
+    await guest.locator("#sfJoinError", { hasText: "席位已釋出" }).waitFor();
+    expect(await seat(guest)).toBeFalsy();
+    await listed(guest).filter({ hasText: "加入" }).waitFor();
+    await host.click("#listingToggle");
+    await listed(guest).waitFor({ state: "detached" });
   }, 45_000);
 
   test("retries publication without recreating; keeps focus through updates and hides a full room", async () => {

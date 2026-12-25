@@ -4529,6 +4529,9 @@ html[data-runtime="worker"] #lobby[data-start-step="entry"] #sfJoinError { botto
 #lobby[data-join-listing] .lobby-room-column > label:has(#roomId) { display: none; }
 #listingControls, #sfPublicSetting { color: #8ef1db; font-size: 16px; }
 #sfPublicRoom { width: 20px; height: 20px; accent-color: #55d8be; }
+.lobby-player-card:has(.release-seat) > div:nth-child(2) { min-width: 0; }
+.lobby-player-card:has(.release-seat) strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.release-seat { flex: none; margin-left: auto; min-height: 36px; color: #fecaca; border-color: #b45353; }
 
 /* ---- 戰時指揮中心入口（WebGL2 特效層＋指揮卡）：全部限定在入口步驟，setup／lobby／遊戲內不受影響 ---- */
 /* 其他步驟完全不顯示特效 DOM（它們本來就在被隱藏的 #sfEntry 內，這裡是雙重保險）。 */

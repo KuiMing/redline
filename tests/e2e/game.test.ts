@@ -142,10 +142,10 @@ describe("unmodified browser client", () => {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
-      "/static/app.js?v=game-port-2", "/static/hotseat_core.js?v=player-progress-1",
-      "/static/controller_ui.js?v=game-port-2", "/static/hotseat_ui.js?v=game-port-1",
+      "/static/app.js?v=room-seats-1", "/static/hotseat_core.js?v=player-progress-1",
+      "/static/controller_ui.js?v=game-port-2", "/static/hotseat_ui.js?v=room-seats-1",
     ]));
-    if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=player-progress-1");
+    if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=room-seats-1");
     await liberalBase(page);
     await page.click("#startGameBtn:enabled");
     for (const reload of [false, true]) {

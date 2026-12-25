@@ -83,6 +83,8 @@ function roomId(env: Env, id: unknown) {
 const commands = new Set([
   "/create",
   "/join",
+  "/leave",
+  "/kick",
   "/listing",
   "/resume",
   "/choose-faction",

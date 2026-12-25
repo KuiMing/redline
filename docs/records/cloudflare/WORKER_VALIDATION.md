@@ -59,18 +59,22 @@ E2E 的 `server.log` 會註明服務與 `/server-info`；Worker 另核對 `X-Red
 
 ## Worker 專用公開目錄
 
-Worker 建置會移除首頁的區網區塊，不依網址猜測環境。`/server-info` 仍供工具核對。Node 和 Python 不提供以下擴充。原有代碼加入、`/resume`、房內同步和遊戲 WebSocket 契約不變。
+Worker 建置會移除首頁的區網區塊，不依網址猜測環境。`/server-info` 仍供工具核對。Node 和 Python 不提供以下擴充。代碼加入及 `/resume` 共用 [TypeScript 大廳契約](../typescript-local/contracts.md)。
 
 | 路徑 | 契約 |
 | --- | --- |
+| `POST /leave` | 訪客送出自己的 `game_id`、`player_id`、`resume_token`，只釋出自己的席位。 |
+| `POST /kick` | 房主送出自己的 `game_id`、`player_id`、`resume_token`，另以 `target_player_id` 指定訪客。不能移除房主。 |
 | `POST /listing` | 傳入 `game_id`、房主的 `player_id`、`resume_token` 及 `action`。只有未開局電腦房可用。`publish` 發布，`status` 查詢而不續期；`renew`、`unpublish` 必須附目前的 `listing_id`。有效時回傳公開 ID 與 `until`（Unix 毫秒）。若回覆 `synced: false`，房內已提交但列表尚未同步。 |
 | `GET /rooms` | 回傳 `version`、`rooms`、`next_cursor`。每頁最多 20 筆，從最近發布排序，使用 `?cursor=` 加上編碼後的游標。只含 `listing_id`、`label`、`ai_red_army`、`market_mode`、`human_count`、`human_capacity`、`requires_red_army`。 |
 | `GET /rooms/ws` | 同源 WebSocket，需 Origin，不帶查詢參數、席位或憑證。訂閱及可見異動時只傳 `{"version":1}` 形式的通知。頁面合併通知後重讀快照；背景或離開首頁即停，返回或重連時補讀。 |
 | `POST /join` | 公開路徑只傳 `listing_id`、`name`、`device_id`、每次加入新產生的私密隨機 `join_request_id`（16–200 字元）。與 `game_id` 路徑互斥。成功另回 `game_id`；2 分鐘內原請求可重取原席，滿房及已開始也不可新增席位。不要記錄請求本文。 |
 
+兩個釋出席位的操作只適用於未開局的 Worker 電腦房，不以當下是否列在目錄為準。成功回 `{"success":true}`，清除該訪客的席位和選擇。連線中斷或返回主畫面不會釋出席位。房內依序提交開局與名單變更，開局後不允許變更。尚未到期的加入收據保留至原期限，重送時若對應席位已不存在則拒絕，不會重建。若招募仍有效，釋出席位會更新公開人數，滿房時隱藏的房間也能再次列出。停止公開後則不會重新公開。
+
 `DIRECTORY` 在每個環境使用一個名為 `public` 的 SQLite `RoomDirectory`。房主每 30 秒報到，最後一次成功後 90 秒不再列出。房間提交後才按版本更新目錄；過期更新不能覆蓋新資料。目錄 Alarm 清理過期摘要和短期重試路由，與房內 Alarm 分開。舊房無 `listing` 即未列出。停止公開不是撤銷房號，伺服器仍在房內決定加入資格。
 
-`tests/worker/directory.test.ts` 覆蓋目錄失效、隱私、版本、過期、多人搶位、休眠與重試。`tests/e2e/directory.test.ts` 驗證首頁即時異動、掉回應後同席重試、打牌與重整；另重現未就緒訪客離線仍佔席。沒有移除玩家的管理權限。若發生跨房、資料外洩或費用異常，使用保留三個綁定與儲存格式、停止公開發布與列表加入的相容版本；保留代碼加入及續局。不要刪除 namespace 或自動公開歷史房間。以兩席確認手牌遮罩、續局、代碼加入及無區網畫面後再恢復。
+`tests/worker/directory.test.ts` 覆蓋目錄失效、隱私、版本、過期、多人搶位、休眠與重試。`tests/e2e/directory.test.ts` 驗證首頁即時異動、掉回應後同席重試、打牌與重整；也驗證訪客主動退出、房主移除離線訪客及被移除的線上訪客返回主畫面。若發生跨房、資料外洩或費用異常，使用保留三個綁定與儲存格式、停止公開發布與列表加入的相容版本；保留代碼加入及續局。不要刪除 namespace 或自動公開歷史房間。以兩席確認手牌遮罩、續局、代碼加入及無區網畫面後再恢復。
 
 ## 本機用量樣本與預算
 

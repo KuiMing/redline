@@ -168,7 +168,8 @@ function joinOrResume(room: Room, path: "/join" | "/resume", payload: Payload): 
       base: seat.base,
     };
   }
-  if (path === "/resume") return { error: "Player not found in lobby" };
+  // A late rename or retry must not recreate a seat that was released.
+  if (path === "/resume" || playerId) return { error: "Player not found in lobby" };
   if (room.started) return { error: "Game already started" };
   if (room.seats.length >= humanCapacity(room)) return { error: "Room full" };
   const guest = newSeat(name, deviceId);
@@ -273,11 +274,21 @@ export class LobbyService {
     if (!room) return { error: "Game not found" };
     if (path === "/join" || path === "/resume") return joinOrResume(room, path, payload);
 
-    if (path === "/choose-faction" || path === "/ready") {
+    if (path === "/leave" || path === "/kick" || path === "/choose-faction" || path === "/ready") {
       const seat = room.seats.find((s) => s.id === payload.player_id);
       if (!seat) return { error: "Player not found in lobby" };
       if (!tokenMatches(seat, payload.resume_token)) return { error: "Invalid player credentials" };
       if (room.started) return { error: "Game already started" };
+      if (path === "/leave" || path === "/kick") {
+        if (room.settings.control_mode !== "computer") return { error: "Cannot change Joy-Con seats" };
+        if (path === "/kick" && seat !== room.seats[0]) return { error: "Only host can remove a player" };
+        const target = path === "/leave" ? seat.id : payload.target_player_id;
+        const index = room.seats.findIndex(s => s.id === target);
+        if (index < 0) return { error: "Player not found in lobby" };
+        if (index === 0) return { error: "Cannot remove the host" };
+        room.seats.splice(index, 1);
+        return { success: true };
+      }
       if (path === "/choose-faction") return this.choose(room, seat, payload);
       if (payload.ready && seat.factionId === null) return { error: "Choose faction before ready" };
       seat.ready = Boolean(payload.ready);

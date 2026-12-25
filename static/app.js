@@ -147,8 +147,10 @@ function latestRedlineSession() {
     .sort((a, b) => Number(b.saved_at || 0) - Number(a.saved_at || 0))[0] || null;
 }
 
-function removeRedlineSession(roomId) {
+function removeRedlineSession(roomId, seatId) {
+  window.RedlineHotSeat?.forgetSeat?.(roomId, seatId);
   const sessions = storedRedlineSessions();
+  if (sessions[roomId]?.player_id !== seatId) return;
   delete sessions[roomId];
   localStorage.setItem(REDLINE_SESSIONS_KEY, JSON.stringify(sessions));
 }
@@ -218,7 +220,6 @@ function renderLobbyRoster(lobbyRes, statusText = null) {
   }
 
   latestLobbyState = lobbyRes;
-  window.RedlineDirectory?.lobby(lobbyRes);
   window.RedlineStartFlow?.onRoomSettings?.(lobbyRes); // 房主設定（伺服器權威）：顯示並讓訪客唯讀
   const players = lobbyRes.players || [];
   const chosen = lobbyRes.factions || {};
@@ -270,7 +271,10 @@ function renderLobbyRoster(lobbyRes, statusText = null) {
       </div>
     </div>`).join('');
 
+  const focused = roster.contains(document.activeElement) ? document.activeElement.id : '';
   roster.innerHTML = cards + aiSeatCard + emptyCards;
+  window.RedlineDirectory?.lobby(lobbyRes);
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   updateLobbyActionControls(lobbyRes);
   // 客廳輪流（hot-seat）：大廳席位列與各席 Joy-Con 監聽只依這份 server /lobby 公開資料重算。
   window.RedlineHotSeat?.onLobbyState?.();
@@ -344,10 +348,19 @@ function updateLobbyActionControls(lobbyRes = latestLobbyState) {
 async function refreshLobbyState(statusText = null) {
   if (!gameId) return null;
   if (statusText) lobbyTransientStatus = statusText;
-  const res = await fetch(`/lobby/${gameId}`);
+  const room = gameId;
+  const seat = playerId;
+  const res = await fetch(`/lobby/${room}`);
   const lobbyRes = await res.json();
+  if (leavingHome || room !== gameId || seat !== playerId) return null;
   if (lobbyRes.error) {
     updateLobbyStatus(playerMessageZhTw(lobbyRes.error));
+    return null;
+  }
+  if (window.RedlineDirectory && playerId && res.ok && Array.isArray(lobbyRes.players)
+      && !lobbyRes.players.some(([id]) => id === playerId)) {
+    removeRedlineSession(gameId, playerId);
+    leaveToHome();
     return null;
   }
   await loadFactions();
@@ -554,8 +567,8 @@ async function resumeSeat(saved, { hotSeat, isCurrent } = {}) {
   const data = await res.json();
   if (isCurrent && !isCurrent()) return false;
   if (data.error) {
-    if (!isCurrent && (data.error === 'Game not found' || data.error === 'Player not found in lobby')) {
-      removeRedlineSession(saved.game_id);
+    if (res.ok && (data.error === 'Game not found' || data.error === 'Player not found in lobby')) {
+      removeRedlineSession(saved.game_id, saved.player_id);
     }
     return false;
   }
@@ -629,7 +642,13 @@ async function initLobbyControls() {
     if (!ws) window.RedlineHotSeat?.onLobby?.();
   }
   // 沒有恢復到任何作戰室：先顯示開始畫面（建立真人／AI 紅軍、或輸入房間代碼加入）。
-  if (!ws && !gameId) window.RedlineStartFlow?.show?.();
+  if (!ws && !gameId) {
+    window.RedlineStartFlow?.show?.();
+    if (window.RedlineDirectory && homeMark() && !window.RedlineSession.leftRoom()) {
+      document.getElementById('sfJoinError').textContent = '原席位已釋出。若要再玩，請重新加入。';
+      sessionStorage.setItem(REDLINE_HOME_KEY, '');
+    }
+  }
 }
 
 // 客廳輪流（hot-seat，hotseat_ui.js）：讀目前席位與大廳狀態。
@@ -1705,6 +1724,11 @@ async function joinRoom() {
     enteringRoom = false;
   }
   if (data.error) {
+    if (payload.player_id && data.error === 'Player not found in lobby') {
+      removeRedlineSession(target, payload.player_id);
+      updateLobbyStatus('原席位已釋出。請再按「進入作戰室」加入新席位。');
+      return;
+    }
     updateLobbyStatus(playerMessageZhTw(data.error));
     return;
   }
