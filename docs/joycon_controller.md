@@ -43,6 +43,31 @@
 
 `pnpm test:e2e:worker` 使用模擬 Bridge，不能證明實體手把已通過測試。獲准測試 HTTPS staging 時，只用 `--allow-origin` 加入該站的完整來源，不使用萬用字元。若瀏覽器攔阻對本機 Bridge 的連線，記錄 macOS、瀏覽器、錯誤與結果，不要停用安全檢查。
 
+## 搭配公開 https 網站（macOS）
+
+以 `https://redline.narumitw.workers.dev/` 為例；其他部署換成自己的完整來源。Bridge 仍只在這台 Mac 的 `127.0.0.1`，不經過網站。
+
+1. 開啟 FTCW 並連上 Joy-Con；先停止其他使用 8000 的 Bridge。
+2. 在專案根目錄執行（只放行這一個來源，不接受萬用字元）：
+
+   ```bash
+   tools/joycon_bridge/run_mac.sh --allow-origin https://redline.narumitw.workers.dev
+   ```
+
+   用 Docker 時改為 `REDLINE_JOYCON_ALLOW_ORIGINS=https://redline.narumitw.workers.dev docker compose up --build -d`。
+3. 用最新版 Chrome 開網站，建立遊戲並選「Joy-Con」（或在 🎮 勾選「啟用搖桿控制」）。瀏覽器詢問是否存取這部裝置上的其他應用程式和服務時，按「允許」。
+4. 看到手把後照常以 `SL + SR` 配對。允許一次後，之後開啟網站會自動連線。
+
+連不上時，🎮 面板與配對畫面會顯示下一步和「重新連線」：
+
+| 狀態 | 原因 | 處理 |
+| --- | --- | --- |
+| 需要允許本機連線 | 尚未允許，或詢問被關掉 | 按「重新連線」，再按「允許」 |
+| 瀏覽器已封鎖本機連線 | 曾按「封鎖」 | 網址列左側圖示 → 「裝置上的應用程式」改為允許；頁面會自動重連 |
+| 無法連線 | Bridge 沒啟動、埠不同，或沒有列入這個來源 | 執行面板顯示的指令 |
+
+這是 Chromium 的本機網路存取檢查（Local Network Access，權限 `loopback-network`），不是 mixed content。被擋時頁面只看得到 close 1006，DevTools 顯示 `net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`。實測 Chromium 148、151 與 Chrome 159 會檢查 WebSocket，145 不會。公開 https 頁面沒有允許前，不會自動連線或重試，所以載入網站不會跳出詢問。http 本機／區網頁面的行為不變。不要用瀏覽器旗標停用檢查。
+
 ## 用 Docker Compose 啟動 Bridge（macOS）
 
 FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；container 內只有 Bridge，透過 UDP 連到 `host.docker.internal` 的 FTCW。
@@ -67,7 +92,7 @@ FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；cont
 開始畫面／大廳右下角 🎮 → 勾選「啟用搖桿控制」（遊戲畫面中不顯示 🎮，也不能開啟這個設定／狀態面板）。設定（是否啟用、Bridge 位址）存在 `localStorage`（`redline.controller.v1`）。
 未啟用時不會建立任何連線、不會接管焦點；控制器未連線時 UI 正常。位址只接受 `ws(s)://127.0.0.1`、`localhost`、`[::1]`。
 
-連線狀態：未啟用／連線中／已連線／未選擇手把（bridge 已連線但這個分頁沒有手把）／訊號中斷（stale，bridge 回報這支手把 stale 或超過 1.5 秒沒收到 frame）／無法連線（自動以 1→8 秒退避重連，也可按「重新連線」）。
+連線狀態：未啟用／連線中／已連線／未選擇手把（bridge 已連線但這個分頁沒有手把）／訊號中斷（stale，bridge 回報這支手把 stale 或超過 1.5 秒沒收到 frame）／無法連線（自動以 1→8 秒退避重連，也可按「重新連線」）。公開 https 頁面另有「需要允許本機連線」與「瀏覽器已封鎖本機連線」，這兩種不自動重連（見「搭配公開 https 網站」）。
 
 ## 預設操作（桌面模式）
 
@@ -313,6 +338,8 @@ uv run python scripts/validate/validate_living_room_controller.py   # （客廳�
 ```
 
 E2E 以 mock WebSocket 取代 bridge 並注入 frame，驗證真實頁面的焦點、A click、B cancel、modal 優先權、斷線重連不誤觸、stale、地圖目標焦點與 fail-closed。注入的按鍵位元取自下方「限制」的實機證據，但 **mock E2E 本身不是實機證據，也不能取代 Mac 實機 Joy-Con 驗證**（見 `TODO.md`）。
+公開 https 頁面的 regression：`scripts/tests/test_joycon_public_https_browser.py`（Playwright／Chromium 的實際本機網路存取檢查；真的 bridge app、fixture 手把）：載入頁面不嘗試連線、詢問被關掉後不自動重試、允許後不必重新整理即連線並完成配對、封鎖與來源未列入時顯示對應的下一步。
+
 SL 全域地圖聚焦的 regression（不啟動伺服器）：
 - `scripts/tests/js/controller_map_adapter.test.js`（node:test，以 vm 載入真實 iframe adapter、真實 `townDisplayLatLng` 與 `data/map.json`，Leaflet 換成可驗證的假地圖）：沒有 pending choice 時 snapshot 仍帶全部 canonical 城鎮；`focusTown` 精確置中（含黑河／海蘭泡／臥龍的依層級偏移）、固定層級 9（maxZoom 10 仍是 9）、不超過 maxZoom；不點按鈕、不觸發 marker click、不改遊戲狀態；未知城鎮、容器隱藏、缺座標、缺 `req`、非 parent 來源、min／max 無法滿足一律 fail closed；pending target 路徑（`focus`／`activate`／`act` 只接受合法目標）不變。
 - `scripts/tests/test_sl_global_focus_browser.py`（Playwright／Chromium；以 `page.route` 在合成 origin 提供最小 parent 頁與地圖 iframe，載入真實的 controller 腳本；mock bridge）：桌面模式從指揮中心開啟、兩層選單、置中放大、只看的瀏覽焦點上 A 不作用、合法目標城鎮綁到既有目標焦點且 Y 仍走既有建立流程、新的 pending choice 讓瀏覽焦點交回地圖目標、Leaflet maxZoom 低於 9 時取最大整數層級、iframe `ok:false` fail closed、戰略地圖從未載入時先切過去並在載入後自動開啟。
@@ -340,7 +367,7 @@ ZR 縮放循環的 E2E（兩種模式）驗證：
 
 ## 限制
 
-- https 頁面可能擋 `ws://127.0.0.1`（mixed content），詳見 bridge README；目前只完整支援 http dev／區網頁面。
+- 公開 https 頁面需要瀏覽器允許本機連線（見「搭配公開 https 網站」）。只實測 Chromium；其他瀏覽器可能不允許 https 頁面連 `ws://127.0.0.1`，連不上時請改用 Chrome。尚未以實體 Joy-Con 或實際按下瀏覽器的「允許」驗證。
 - **按鍵位元的實機證據**（與上方 mock E2E 分開）：使用者提供的完整實體 BUTTON AREA 紀錄（`[b0 b1]`，2026-10-11 交付）明確確認：
   neutral＝`00 00`、A＝`08 00`（b0 `0x08`）、B＝`04 00`（b0 `0x04`）、X＝`02 00`（b0 `0x02`）、Y＝`01 00`（b0 `0x01`）、
   **SL＝`20 00`（b0 `0x20`）**、SR＝`10 00`、R＝`40 00`、ZR＝`80 00`、`+`＝`00 02`、STICK＝`00 04`、HOME＝`00 10`、Capture＝`00 40`。
