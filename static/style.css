@@ -306,6 +306,16 @@ body {
   font-weight: 700;
 }
 
+/* 返回主畫面：席位欄標題列右端（標題與席位卡之間的既有空白），不推動版面。 */
+.lobby-home-btn {
+  position: absolute;
+  top: -12px;
+  right: 0;
+  height: 38px;
+  border-color: rgba(245, 158, 11, 0.58);
+  color: #fde68a;
+}
+
 .lobby-hidden-select {
   position: absolute;
   width: 1px;
