@@ -53,8 +53,13 @@
             latest?.player_id === saved.player_id && latest.resume_token === saved.resume_token &&
             latest.listing_id === room.listing_id;
         };
-        if (!await resumeSeat(saved, { isCurrent })) throw new Error('Seat unavailable');
-        return;
+        if (await resumeSeat(saved, { isCurrent })) return;
+        if (feed === f && !storedRedlineSessions()[saved.game_id]) {
+          $('sfJoinError').textContent = '無法確認原席位，請重新選擇房間重試。';
+          render(f.rooms, f.cursor);
+          return;
+        }
+        throw new Error('Seat unavailable');
       }
       if (returning) throw new Error('Saved seat changed');
       selected = { room, key: crypto.randomUUID() };
@@ -257,6 +262,49 @@
     }
   }
 
+  let releasing = false;
+  async function releaseSeat(seat, target, label) {
+    const self = target === seat.playerId;
+    const prompt = self ? '退出房間並釋出席位？若想保留席位，請改按「返回主畫面」。'
+      : `確定移除${label}？此玩家的陣營、根據地與準備狀態將一併清除。`;
+    if (releasing || !window.confirm(prompt)) return;
+    releasing = true;
+    try {
+      const result = await post(self ? '/leave' : '/kick', {
+        game_id: seat.gameId, player_id: seat.playerId, resume_token: seat.resumeToken,
+        target_player_id: self ? undefined : target,
+      });
+      if (!result.success) {
+        updateLobbyStatus(result.error === 'Game already started' ? '遊戲已開始，無法變更席位。' : '無法釋出席位，請確認最新名單。');
+        return;
+      }
+      removeRedlineSession(seat.gameId, target);
+      if (self) window.RedlineSession.leaveToHome();
+      else await refreshLobbyState('已移除玩家並釋出席位。');
+    } catch {
+      updateLobbyStatus('尚未確認結果，請查看最新名單後再試。');
+    } finally {
+      releasing = false;
+    }
+  }
+
+  function seatControls(data, seat) {
+    const cards = $('lobbyRoster').children;
+    data.players.forEach(([id, name], index) => {
+      if (id === data.host_id || (seat.playerId !== data.host_id && seat.playerId !== id)) return;
+      const label = `第 ${index + 1} 席「${name}」`;
+      const button = document.createElement('button');
+      button.id = 'release-' + id;
+      button.type = 'button';
+      button.className = 'lobby-mini-btn release-seat';
+      button.dataset.controllerNoDefault = '';
+      button.textContent = seat.playerId === id ? '退出房間' : '移除';
+      if (seat.playerId !== id) button.setAttribute('aria-label', '移除' + label);
+      button.onclick = () => releaseSeat(seat, id, label);
+      cards[index].appendChild(button);
+    });
+  }
+
   function renderHost() {
     if (!host) return;
     const { full, id, failure, busy } = host;
@@ -328,7 +376,9 @@
     lobby(data) {
       const seat = window.RedlineSession.current();
       if (seat.playerId) $('lobby').dataset.hasSeat = 'true';
-      if (seat.started || data.started || data.control_mode !== 'computer' || data.host_id !== seat.playerId) return stopHosting();
+      if (seat.started || data.started || data.control_mode !== 'computer' || !seat.playerId) return stopHosting();
+      seatControls(data, seat);
+      if (data.host_id !== seat.playerId) return stopHosting();
       if (!host || host.auth.game_id !== seat.gameId) beginHosting('status');
       host.full = data.count >= (data.ai_red_army ? 3 : 4);
       renderHost();

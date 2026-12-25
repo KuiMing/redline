@@ -29,7 +29,7 @@
 | POST | 輸入 → 成功；常見拒絕 |
 |---|---|
 | `/create` | 可傳 `name`、`device_id`、`create_request_id` 及設定 → `game_id`、`host_id`、`resume_token`。預設 `ai_red_army:false`、`market_mode:"sample_53"`、`control_mode:"computer"`、`joycon_count:null`。`joycon` 模式須 1–4 支，AI 開啟時至多 3 支。 |
-| `/join` | `game_id`、非空 `name` → `player_id`、`resume_token`、`resumed:false`；新席超額回 `Room full`。帶既有 `player_id` 並以原裝置或 token 驗證，開局前可改名且保留選擇與準備狀態。 |
+| `/join` | `game_id`、非空 `name` → `player_id`、`resume_token`、`resumed:false`；新席超額回 `Room full`。帶既有 `player_id` 並以原裝置或 token 驗證，開局前可改名且保留選擇與準備狀態。TypeScript 版若收到不存在的 `player_id`，回 `Player not found in lobby`，不會自動新增席位。 |
 | `/resume` | `game_id`、`player_id` 加正確 token 或原本非空 `device_id` → `success`、`game_id`、`player_id`、`name`、`resume_token`、`started`、`faction_id`、`base`。限同一程序仍存在的房間。 |
 | `/choose-faction` | 本席＋`faction_id`、選填 `base_name` → `success`、`factions`、`bases`，重設本席準備。主陣營不可重複；基地須是展開後的可選城鎮且未占用，否則 `Invalid base option` 或 `Base already taken`。 |
 | `/ready` | 本席＋`ready` → `success`、全席 `ready`；未選陣營回 `Choose faction before ready`，錯誤憑證回 `Invalid player credentials`。 |

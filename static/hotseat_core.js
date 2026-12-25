@@ -474,7 +474,7 @@
   }
 
   // ---------------------------------------------------------------- 行動代號（Joy-Con 玩家不必輸入文字）
-  // server /lobby 的 players 是加入順序（只 append，改名不移位）：第 1～4 席＝P1～P4。房間最多 4 位真人（AI 紅軍時 3 位），沒有 P5。
+  // server /lobby 的 players 是現有玩家的加入順序（改名不移位）：第 1～4 席＝P1～P4。房間最多 4 位真人（AI 紅軍時 3 位），沒有 P5。
   const CODENAMES = Object.freeze(['P1', 'P2', 'P3', 'P4']);
 
   function lobbyPlayerIds(lobby) {

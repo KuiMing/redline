@@ -12,7 +12,7 @@ async function fixture() {
     expect(res.status, path).toBe(status);
     expect(res.headers.get("Cache-Control")).toContain("no-store");
     return (await res.json()) as Record<string, unknown> & {
-      game_id: string; host_id: string; resume_token: string; listing_id: string;
+      game_id: string; host_id: string; player_id: string; resume_token: string; listing_id: string;
       rooms: { listing_id: string }[];
     };
   }
@@ -88,6 +88,73 @@ it("publishes only approved fields and pushes versions to both viewers through h
   expect((await api(`/lobby/${game_id}`)).count).toBe(3);
   expect(await api("/start", host)).toEqual({ error: "All players must be ready before start" });
 }, 20_000);
+
+it("releases only the requested guest, including in a full lobby, without replaying old joins", async () => {
+  const { worker, api, create } = await fixture();
+  const { host, game_id, publish } = await create({ ai_red_army: true });
+  const { listing_id } = await publish();
+  const request = join(listing_id);
+  const guest = await api("/join", request);
+  const other = await api("/join", join(listing_id));
+  const kick = { ...host, target_player_id: guest.player_id };
+  expect((await api("/choose-faction", { ...guest, faction_id: "hong_kong", base_name: "香港城" })).success).toBe(true);
+  expect((await api("/ready", { ...guest, ready: true })).success).toBe(true);
+  const lobby = () => api("/lobby/" + game_id);
+  const full = await lobby();
+  expect(full.count).toBe(3);
+  expect((await api("/rooms")).rooms).toEqual([]);
+  for (const body of [host, { ...guest, resume_token: "wrong" }]) {
+    expect(await api("/leave", body)).toHaveProperty("error");
+  }
+  for (const body of [host, { ...kick, resume_token: "wrong" }, { ...other, target_player_id: guest.player_id },
+    { ...host, target_player_id: host.player_id }]) {
+    expect(await api("/kick", body)).toHaveProperty("error");
+  }
+  expect(await lobby()).toEqual(full);
+
+  await worker.hibernate(game_id);
+  expect(await api("/kick", kick)).toEqual({ success: true });
+  const remaining = await lobby();
+  expect(remaining.players).toEqual([[host.player_id, "Host"], [other.player_id, "Guest"]]);
+  expect(remaining.factions).toEqual({});
+  expect(remaining.bases).toEqual({});
+  expect(remaining.ready).toEqual({ [host.player_id]: false, [other.player_id]: false });
+  expect((await api("/rooms")).rooms).toMatchObject([{ listing_id, human_count: 2 }]);
+  await worker.hibernate(game_id);
+  expect(await api("/resume", guest)).toHaveProperty("error");
+  expect(await api("/join", request)).toHaveProperty("error");
+  expect(await api("/join", { ...guest, name: "Guest" })).toHaveProperty("error");
+  expect(await api("/kick", kick)).toHaveProperty("error");
+  expect((await api("/resume", other)).success).toBe(true);
+  expect(await api("/leave", other)).toEqual({ success: true });
+  expect((await api("/resume", other)).error).toBe("Player not found in lobby");
+  expect((await api("/rooms")).rooms).toMatchObject([{ listing_id, human_count: 1 }]);
+
+  const replacement = await api("/join", join(listing_id));
+  expect(replacement.player_id).not.toBe(guest.player_id);
+  expect(await api("/kick", kick)).toHaveProperty("error");
+  expect((await api("/choose-faction", { ...replacement, faction_id: "hong_kong", base_name: "香港城" })).success).toBe(true);
+  expect((await lobby()).count).toBe(2);
+}, 20_000);
+
+it("keeps Joy-Con and started rosters fixed", async () => {
+  const { api, create } = await fixture();
+  for (const joycon of [true, false]) {
+    const { host, game_id } = await create(joycon ? { control_mode: "joycon", joycon_count: 2 } : {});
+    const guest = { ...await api("/join", { game_id, name: "Guest" }), game_id };
+    if (!joycon) {
+      for (const [seat, faction_id] of [[host, "red_army"], [guest, "hong_kong"]] as const) {
+        await api("/choose-faction", { ...seat, faction_id });
+        await api("/ready", { ...seat, ready: true });
+      }
+      expect((await api("/start", host)).success).toBe(true);
+    }
+    expect(await api("/leave", guest)).toHaveProperty("error");
+    expect(await api("/kick", { ...host, target_player_id: guest.player_id })).toHaveProperty("error");
+    expect((await api("/lobby/" + game_id)).count).toBe(2);
+    expect((await api("/resume", guest)).success).toBe(true);
+  }
+}, 15_000);
 
 it("serializes a last-seat race and recovers the lost response after restart and start", async () => {
   const { worker, api, create, subscribe } = await fixture();
