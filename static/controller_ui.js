@@ -12,6 +12,8 @@
   const STORAGE_KEY = 'redline.controller.v1';
   // 每個分頁（玩家）自己的手把選擇：sessionStorage（重新整理仍在，不和同一瀏覽器的其他分頁共用）。
   const CLAIM_STORAGE_KEY = 'redline.controller.claim.v1';
+  // 這個分頁曾在權限不是 granted 時連上（瀏覽器有這項權限但沒對 WebSocket 執行檢查）：重新整理後照舊自動連線。
+  const UNENFORCED_KEY = 'redline.controller.loopback-open.v1';
   const FOCUS_CLASS = 'rl-pad-focus';
   const FOCUSABLE = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], '
     + '[tabindex]:not([tabindex="-1"]), .card[data-card-zone]';
@@ -22,6 +24,7 @@
   // unbound＝bridge v2 已連線但這個分頁還沒有手把：輸入一律丟棄（只有 connected 才處理）。
   const STATUS_TEXT = {
     off: '未啟用', connecting: '連線中…', connected: '已連線', unbound: '未選擇手把', stale: '訊號中斷', error: '無法連線',
+    permission: '需要允許本機連線', blocked: '瀏覽器已封鎖本機連線', // 只在公開 https 頁面（Core.isPublicPage）
   };
   const NO_BINDING = Object.freeze({ mode: 'legacy', owned: null, side: null });
   // socket 開啟後、收到 v2 roster 前：假設是舊版 bridge（唯一一支右 Joy-Con）；新版 bridge 在送 roster 前不送任何 frame。
@@ -94,6 +97,37 @@
   /** 起始畫面導覽接管這個分頁的 claim（取代記住的手把偏好與 autoClaimDecision）。 */
   function navManaged() { return live() && ctl.startNav && !ctl.navManual; }
 
+  // 公開 https 頁面：瀏覽器的本機網路存取權限（Core.LOOPBACK_PERMISSIONS）。其他頁面 ready 一開始就是 true、permission 恆為 null。
+  const publicPage = Core.isPublicPage(location);
+  const access = { ready: !publicPage, permission: null, unenforced: false };
+  function accessState() { return access.permission && !access.unenforced ? access.permission.state : null; }
+
+  function setUnenforced(on) {
+    access.unenforced = on;
+    try { if (on) sessionStorage.setItem(UNENFORCED_KEY, '1'); else sessionStorage.removeItem(UNENFORCED_KEY); } catch { /* storage may be blocked */ }
+  }
+
+  async function watchAccess() {
+    try { access.unenforced = sessionStorage.getItem(UNENFORCED_KEY) === '1'; } catch { /* storage may be blocked */ }
+    for (const name of Core.LOOPBACK_PERMISSIONS) {
+      try { access.permission = await navigator.permissions.query({ name }); break; } catch { /* 瀏覽器不認得這個名稱 */ }
+    }
+    if (access.permission) access.permission.onchange = onAccessChange;
+    access.ready = true;
+    if (!ctl.socket && !ctl.reconnectTimer) connect();
+    renderHud();
+  }
+
+  /** 玩家在詢問或網站設定改了權限：允許＝立即連線；其他＝停止重試並顯示下一步。 */
+  function onAccessChange() {
+    setUnenforced(false); // 權限真的有在作用
+    if (live() && !bridgeOpen()) { // 含還在等詢問的連線：在網站設定改權限時，那一條不會自己繼續
+      ctl.attempt = 0;
+      connect();
+    }
+    renderHud();
+  }
+
   function setStatus(status) {
     if (ctl.status === status) return;
     ctl.status = status;
@@ -133,18 +167,22 @@
     ctl.reconnectTimer = setTimeout(() => { ctl.reconnectTimer = null; connect(); }, delay);
   }
 
-  function connect() {
+  /** byUser＝玩家剛按了按鈕：只有這時可以讓瀏覽器跳出本機網路存取詢問，或在封鎖後再試一次。 */
+  function connect(byUser = false) {
     if (!live()) return;
+    if (!access.ready && !byUser) return; // 查到權限狀態後由 watchAccess 連線
     clearTimeout(ctl.reconnectTimer);
     ctl.reconnectTimer = null;
     closeSocket();
     resetInput();
+    if (!byUser && !Core.autoConnectAllowed(accessState())) { setStatus(Core.connectFailureStatus(accessState())); return; }
     setStatus('connecting');
     let socket;
     try { socket = new WebSocket(ctl.settings.url); } catch { setStatus('error'); scheduleReconnect(); return; }
     ctl.socket = socket;
     socket.onopen = () => {
       ctl.attempt = 0;
+      if (!Core.autoConnectAllowed(accessState())) setUnenforced(true);
       resetInput();
       resetBinding(LEGACY_BINDING);
       // 新版 bridge 收到 hello 才把這個連線當 v2（之後只送 roster 與本分頁擁有的手把 frame）；舊版 bridge 不讀 client 訊息。
@@ -157,8 +195,8 @@
       ctl.socket = null;
       resetBinding(NO_BINDING);
       resetInput();
-      setStatus(live() ? 'error' : 'off');
-      scheduleReconnect();
+      setStatus(live() ? Core.connectFailureStatus(accessState()) : 'off');
+      if (Core.autoConnectAllowed(accessState())) scheduleReconnect(); // 詢問被關掉或封鎖：等玩家操作，不重複跳詢問
     };
     socket.onerror = () => { try { socket.close(); } catch { /* ignore */ } };
   }
@@ -1419,6 +1457,7 @@
       <div id="padPanel" hidden>
         <label class="pad-row"><input id="padEnableChk" type="checkbox"> 啟用搖桿控制</label>
         <div class="pad-row">狀態：<b id="padStatusText">未啟用</b></div>
+        <div id="padBridgeNote" class="pad-note pad-error" role="status" hidden></div>
         <div class="pad-row">我的手把：<b id="padBindingText">—</b></div>
         <label class="pad-row">選擇手把（每位玩家各拿一支）
           <select id="padControllerSelect"></select>
@@ -1429,7 +1468,6 @@
           <input id="padUrlInput" type="text" spellcheck="false" autocomplete="off">
         </label>
         <div id="padUrlError" class="pad-note pad-error" hidden></div>
-        <div id="padMixedNote" class="pad-note" hidden>此頁為 https，瀏覽器可能擋下 ws://（mixed content）；請改用 http 頁面或 wss bridge。</div>
         <div class="pad-row pad-actions">
           <button id="padSaveBtn" type="button">儲存</button>
           <button id="padReconnectBtn" type="button">重新連線</button>
@@ -1444,9 +1482,16 @@
     $('padEnableChk').addEventListener('change', (e) => { if (!e.target.checked) ctl.navOff = true; setEnabled(e.target.checked); });
     $('padSaveBtn').addEventListener('click', () => saveUrlFromInput());
     $('padResetBtn').addEventListener('click', () => { $('padUrlInput').value = Core.DEFAULT_BRIDGE_URL; saveUrlFromInput(); });
-    $('padReconnectBtn').addEventListener('click', () => { if (live()) { ctl.attempt = 0; connect(); } });
+    $('padReconnectBtn').addEventListener('click', reconnect);
     $('padUrlInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveUrlFromInput(); });
     $('padControllerSelect').addEventListener('change', (e) => { ctl.navManual = true; selectController(e.target.value || null); });
+  }
+
+  /** 玩家按「重新連線」（🎮 面板與配對畫面共用）。 */
+  function reconnect() { if (live()) { ctl.attempt = 0; connect(true); } }
+
+  function bridgeNote() {
+    return Core.bridgeNote({ publicPage, status: ctl.status, access: accessState(), origin: location.origin, url: ctl.settings.url });
   }
 
   // 玩家可見的手把名稱一律經 Core.controllerLabel／bindingBadge 並帶目前 roster（左右＋同側序號；不顯示埠、id、名稱指紋）。
@@ -1512,17 +1557,18 @@
     ctl.settings.url = url;
     input.value = url;
     saveSettings();
-    if (ctl.settings.enabled) connect();
+    if (ctl.settings.enabled) connect(true);
     renderHud();
     return true;
   }
 
-  function setEnabled(enabled) {
+  /** opts.auto＝頁面自動啟用（不是玩家按的）：不主動跳出瀏覽器的本機網路存取詢問。 */
+  function setEnabled(enabled, opts) {
     ctl.navAutoBlock = null; // 玩家明確切換設定，可重新啟動一般 auto claim。
     ctl.settings.enabled = !!enabled;
     saveSettings();
     // 起始畫面導覽仍在：改由暫時連線（重新連線＝bridge 釋放後重新判斷；第一筆 frame 只當 baseline）。
-    if (enabled || live()) connect(); else disconnect();
+    if (enabled || live()) connect(!!enabled && !(opts && opts.auto)); else disconnect();
     renderHud();
   }
 
@@ -1584,7 +1630,9 @@
     const legend = ctl.binding.owned ? Core.sideKeyLegend(ctl.binding.side) : null;
     $('padSideMap').hidden = !legend;
     setText($('padSideMap'), legend || '');
-    $('padMixedNote').hidden = !Core.mixedContentRisk(location.protocol, ctl.settings.url);
+    const note = bridgeNote();
+    $('padBridgeNote').hidden = !note;
+    setText($('padBridgeNote'), note || '');
     if (inGame()) $('padPanel').hidden = true; // 大廳開著的設定面板不帶進遊戲
     hud.dataset.status = ctl.status;
     hud.dataset.side = ctl.binding.owned ? ctl.binding.side : '';
@@ -1625,7 +1673,7 @@
     window.addEventListener('blur', resetInput);
     initialized = true;
     if (layer) layer.init(host);
-    if (live()) connect();
+    if (publicPage) watchAccess(); else if (live()) connect();
   }
 
   // ------------------------------------------------------------ display-mode layer（客廳模式）
@@ -1660,6 +1708,8 @@
     feed, // 測試／除錯：與 bridge 訊息同一個入口，只在已啟用且已連線時處理（不能讓 stale 恢復）
     getState: () => ({
       enabled: ctl.settings.enabled, status: ctl.status, url: ctl.settings.url, padActive: ctl.padActive, helpOpen: ctl.helpOpen,
+      // 公開 https 頁面：access＝本機網路存取權限（null＝不適用）、mayConnect＝沒有玩家操作也可以開 bridge 連線、bridgeNote＝下一步。
+      access: accessState(), mayConnect: access.ready && Core.autoConnectAllowed(accessState()), bridgeNote: bridgeNote(),
       focusKind: ctl.focusKind, focusSig: ctl.focusSig, focusTown: ctl.focusTown,
       scope: currentScope().id, held: { ...ctl.input.held },
       reconcilePending: !!ctl.reconcileTimer, // 除錯：DOM 變動後的 80ms reconcile 尚未跑完
@@ -1686,6 +1736,7 @@
       },
     }),
     setEnabled,
+    reconnect,
     selectController, // HUD 下拉選單同一個入口：claim 指定的手把，或 null＝不使用
     setStartNav,
     focusElement,

@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 公開 https 網站（例如 Cloudflare Worker）可連本機 Joy-Con Bridge：新版 Chromium 要玩家先允許存取這部裝置，原本頁面一載入就連線，會無故跳出詢問，被關掉或封鎖後只顯示籠統的 mixed content 提示。現在只在玩家選 Joy-Con、啟用搖桿或按「重新連線」時詢問，允許後自動連線，並依實際狀態顯示下一步（允許、解除封鎖，或帶這個網站來源的 Bridge 啟動指令）。Bridge 仍只綁 127.0.0.1，來源仍需以 `--allow-origin` 逐一列出。http 本機與區網頁面不變。見 `docs/joycon_controller.md`「搭配公開 https 網站」。
+
 ## [2.1.0] - 2026-12-25
 
 ### Added

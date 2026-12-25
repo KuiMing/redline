@@ -478,7 +478,7 @@ html[data-hotseat="masked"] #hotseatMask { display: flex; }
   /** 需要的監聽＝大廳其他已綁定、在 server lobby 內的本機席位，或遊戲中 AI 摘要的下一位；不需要的關閉（bridge 釋放），斷線的稍後重開。 */
   function syncListeners() {
     const cs = ctlState();
-    const ready = !hs.reloading && !hs.provisioning && !!CtlCore() && !!cs && cs.enabled && !!cs.url;
+    const ready = !hs.reloading && !hs.provisioning && !!CtlCore() && !!cs && cs.enabled && !!cs.url && cs.mayConnect !== false; // 未允許本機連線時監聽也不可自行跳詢問
     const want = !ready ? []
       : inLobby() ? Core.lobbyListeners({ verdict: hs.lobby, store: loadStore(), gameId: session().gameId })
         : aiAckListeners(cs);

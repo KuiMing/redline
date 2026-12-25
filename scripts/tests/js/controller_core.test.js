@@ -734,10 +734,35 @@ test('bridge URL settings: loopback only, defaults, persistence shape', () => {
   assert.deepEqual(C.normalizeSettings(null), { enabled: false, url: C.DEFAULT_BRIDGE_URL });
   assert.deepEqual(C.normalizeSettings({ enabled: 'yes', url: 'ws://x.example/ws' }), { enabled: false, url: C.DEFAULT_BRIDGE_URL });
   assert.deepEqual(C.normalizeSettings({ enabled: true, url: 'ws://127.0.0.1:8123/ws' }), { enabled: true, url: 'ws://127.0.0.1:8123/ws' });
-  assert.equal(C.mixedContentRisk('https:', 'ws://127.0.0.1:8000/ws'), true);
-  assert.equal(C.mixedContentRisk('http:', 'ws://127.0.0.1:8000/ws'), false);
   assert.equal(C.reconnectDelayMs(0), 1000);
   assert.equal(C.reconnectDelayMs(99), 8000);
+});
+
+test('public https page: only a granted (or absent) loopback permission may connect without a click', () => {
+  const page = (protocol, hostname) => C.isPublicPage({ protocol, hostname });
+  assert.equal(page('https:', 'redline.narumitw.workers.dev'), true);
+  for (const [protocol, hostname] of [['http:', '127.0.0.1'], ['http:', 'localhost'], ['http:', '192.168.1.20'],
+    ['https:', 'localhost'], ['https:', '127.0.0.1'], ['https:', '[::1]']]) assert.equal(page(protocol, hostname), false, hostname);
+  assert.deepEqual([null, 'granted', 'prompt', 'denied'].map(C.autoConnectAllowed), [true, true, false, false]);
+  assert.deepEqual([null, 'granted', 'prompt', 'denied'].map(C.connectFailureStatus), ['error', 'error', 'permission', 'blocked']);
+});
+
+test('public https page: the note gives the one next step for the actual cause', () => {
+  const origin = 'https://redline.narumitw.workers.dev';
+  const note = (status, access, extra = {}) => C.bridgeNote({ publicPage: true, status, access, origin, url: C.DEFAULT_BRIDGE_URL, ...extra });
+  assert.match(note('permission', 'prompt'), /重新連線.*允許/);
+  assert.match(note('connecting', 'prompt'), /請按「允許」/);
+  assert.match(note('blocked', 'denied'), /裝置上的應用程式.*重新連線/);
+  assert.match(note('error', 'granted'), /run_mac\.sh --allow-origin https:\/\/redline\.narumitw\.workers\.dev，/);
+  assert.doesNotMatch(note('error', 'granted'), /Chrome|--port/);
+  assert.match(note('error', null), /Chrome/); // 瀏覽器沒有這項權限可查：才建議換瀏覽器
+  assert.match(note('error', 'granted', { url: 'ws://127.0.0.1:8123/ws' }), /run_mac\.sh --port 8123 --allow-origin/);
+  for (const status of ['off', 'connected', 'unbound', 'stale']) assert.equal(note(status, 'granted'), null, status);
+  assert.equal(note('connecting', 'granted'), null);
+  assert.equal(note('error', null, { publicPage: false }), null); // 本機／區網 http 頁面不變
+  for (const [status, access] of [['permission', 'prompt'], ['blocked', 'denied'], ['error', 'granted'], ['error', null]]) {
+    assert.doesNotMatch(note(status, access), /mixed content|\*/, status);
+  }
 });
 
 // ---- 卡牌 scope：A 查看 / B 勾選 / 手牌 X 資源 / 手牌 Y 行動 ----

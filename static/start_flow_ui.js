@@ -332,8 +332,10 @@
     const cs = ctlState();
     let text = sf.status;
     if (pairingActive() && (!cs || !cs.enabled)) text = '尚未啟用搖桿控制。';
+    else if (pairingActive() && cs.bridgeNote) text = cs.bridgeNote;
     else if (pairingActive() && (cs.status === 'error' || cs.status === 'off')) text = '無法連線到 Joy-Con Bridge，請確認 tools/joycon_bridge 已啟動。';
     if (el.textContent !== text) el.textContent = text;
+    $('sfBridgeRetryBtn').hidden = !(pairingActive() && cs && cs.enabled && cs.bridgeNote && cs.status !== 'connecting');
   }
 
   function startTimer() {
@@ -569,7 +571,7 @@
         if (!done) {
           try { sessionStorage.setItem(GUEST_ENABLED_KEY, session.gameId || ''); } catch { /* ignore */ }
           const cs = ctlState();
-          if (cs && !cs.enabled) ctlApi().setEnabled(true);
+          if (cs && !cs.enabled) ctlApi().setEnabled(true, { auto: true });
         }
       }
     }
@@ -634,6 +636,7 @@
     on('sfJoinBtn', join);
     on('sfBackToEntry', () => showStep('entry', true));
     on('sfContinueBtn', finishCreateSetup);
+    on('sfBridgeRetryBtn', () => { if (ctlApi()) ctlApi().reconnect(); renderStatus(); });
     on('sfAutoRetryBtn', () => { runAutoCreate(); });
     on('sfAutoBackBtn', () => { sf.pending = null; hideAuto(); show('entry', true); });
     on('sfBackBtn', () => {
