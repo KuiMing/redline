@@ -250,8 +250,22 @@
     if (flow) flow.hidden = false;
     if (step === 'setup') showStep('setup', moveFocus); else showStep('entry', moveFocus);
     $('sfJoinError').textContent = '';
+    const left = leftRoom();
+    if (left && !$('sfRoomCode').value) $('sfRoomCode').value = left; // 剛離開的房間：預填代碼，可用原席位返回
+    renderJoinLabel();
     startTimer();
   }
+
+  const leftRoom = () => window.RedlineSession?.leftRoom?.() || '';
+
+  /** 代碼就是剛離開的房間 → 按鈕寫「返回房間」（以原席位恢復）；其他代碼照舊「加入」。 */
+  function renderJoinLabel() {
+    const left = leftRoom();
+    $('sfJoinBtn').textContent = left && Core.cleanRoomCode($('sfRoomCode').value) === left ? '返回房間' : '加入';
+  }
+
+  /** 作戰室的「返回主畫面」：建房前、房主與訪客、已準備與否都在；只有 Joy-Con 自動建房尚未完成時不提供（會留下半套房間）。 */
+  function syncHomeButton() { $('sfBackBtn').hidden = autoSetupActive(); }
 
   function focusEl(el) { if (el && typeof el.focus === 'function') el.focus({ preventScroll: true }); }
 
@@ -382,14 +396,13 @@
     if (room) { room.readOnly = true; room.value = ''; room.placeholder = '建立作戰室後顯示房間代碼'; }
     applyRoomDisplay(Core.settingsSummary(settings));
     $('roomSettingsHint').textContent = '輸入行動代號後按「建立作戰室」，房主設定會由伺服器保存。';
-    $('sfBackBtn').hidden = false;
     const joy = settings.control_mode === 'joycon';
     setJoyconLobby(joy);
     syncPreRoomAiSeat(settings.ai_red_army);
+    sf.pending.auto = joy;
+    syncHomeButton();
     if (joy) {
       // Joy-Con 人數與 P1～Pn 已由配對決定：不問行動代號、不需按「建立作戰室」，背景自動建房並開啟陣營選擇。
-      $('sfBackBtn').hidden = true;
-      sf.pending.auto = true;
       if (controllers.length) claimFirst(controllers[0]);
       runAutoCreate();
       return true;
@@ -402,8 +415,6 @@
   function setJoyconLobby(on) {
     const lobby = lobbyEl();
     if (lobby) { if (on) lobby.dataset.joyconLobby = 'true'; else delete lobby.dataset.joyconLobby; }
-    const back = $('sfBackBtn');
-    if (back) { if (on) back.setAttribute('data-controller-skip', ''); else back.removeAttribute('data-controller-skip'); }
   }
 
   /** 房間建立前，右側先顯示不可占用的 AI 紅軍席位；建立後由 app.js 依 server /lobby 重畫（canonical）。 */
@@ -493,6 +504,11 @@
     const code = Core.cleanRoomCode($('sfRoomCode').value);
     const err = $('sfJoinError');
     if (!code) { err.textContent = '請輸入房間代碼。'; return; }
+    // 本機已有這個房間的席位（剛返回主畫面）：直接以原席位恢復；房間已開局也回得去。恢復不了才照一般加入處理。
+    if (code === leftRoom()) {
+      try { if (await window.RedlineSession.rejoin(code)) return; } catch { /* 沒有恢復：下面顯示連線錯誤 */ }
+      if (window.RedlineSession.current().playerId) return; // 席位已恢復，只是名單暫時讀不到：由大廳輪詢補上
+    }
     let data;
     try { data = await (await fetch(`/lobby/${encodeURIComponent(code)}`)).json(); }
     catch { err.textContent = '無法連線到伺服器，請再試一次。'; return; }
@@ -508,7 +524,6 @@
     setFlow('join');
     const room = $('roomId');
     if (room) { room.value = code; room.readOnly = true; if (typeof syncLobbyRoomCode === 'function') syncLobbyRoomCode(); }
-    $('sfBackBtn').hidden = false;
     onRoomSettings(data);
     $('roomSettingsHint').textContent = '以房主設定進行；輸入行動代號後按「進入作戰室」。';
     // 欄位預設值 host 是房主的代號；加入者要輸入自己的行動代號，不能預設成現有房主。
@@ -530,9 +545,9 @@
     const hs = window.RedlineHotSeat;
     const localJoycon = lobbyRes.control_mode === 'joycon' && !!session.playerId && !!hs && hs.isLocalSeat && hs.isLocalSeat(session.gameId, session.playerId);
     if (localJoycon && !sf.pending && lobbyEl() && lobbyEl().dataset.flow !== 'start') setFlow('create');
-    setJoyconLobby(localJoycon || !!(sf.pending && sf.pending.auto));
+    setJoyconLobby(localJoycon || autoSetupActive());
+    syncHomeButton();
     if (session.playerId) {
-      $('sfBackBtn').hidden = true;
       $('roomSettingsHint').textContent = lobbyRes.host_id === session.playerId ? '' : '房主設定由房主決定，訪客只能查看。';
       // 房主設定為 Joy-Con：每位成員的分頁都啟用搖桿控制（一次；之後尊重玩家自己的開關）。
       if (lobbyRes.control_mode === 'joycon' && ctlApi()) {
@@ -590,6 +605,7 @@
   /** 陣營選擇已開啟：自動流程完成。 */
   function entered(roomId) {
     if (sf.pending && sf.pending.auto && (!sf.pending.roomId || sf.pending.roomId === roomId)) clearPending();
+    syncHomeButton();
   }
 
   /** 該房間已建立、但 Joy-Con 席位尚未全部配置完成（等待重試）。 */
@@ -608,13 +624,17 @@
     on('sfAutoRetryBtn', () => { runAutoCreate(); });
     on('sfAutoBackBtn', () => { sf.pending = null; hideAuto(); show('entry', true); });
     on('sfBackBtn', () => {
+      if (window.RedlineSession?.leaveToHome?.()) return; // 已在房間（或建房／加入送出中）：整頁返回
       const room = $('roomId');
       if (room) { room.readOnly = false; room.value = ''; }
       sf.pending = null;
       show('entry', true);
     });
     const code = $('sfRoomCode');
-    if (code) code.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+    if (code) {
+      code.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+      code.addEventListener('input', renderJoinLabel);
+    }
     document.querySelectorAll('[data-sf-market]').forEach(b => b.addEventListener('click', () => {
       sf.draft = Core.normalizeDraft({ ...sf.draft, marketMode: b.dataset.sfMarket });
       render();
