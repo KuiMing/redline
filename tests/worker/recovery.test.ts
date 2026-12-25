@@ -2,6 +2,7 @@ import { on, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { expect, it, onTestFinished } from "vitest";
+import { restore, snapshot } from "../../packages/engine/snapshot.ts";
 import type { PlayerView } from "../../packages/protocol/state.ts";
 import type { RoomSave } from "../../apps/worker/storage.ts";
 import { startWorker } from "./runtime.ts";
@@ -266,6 +267,30 @@ it("repairs a missing Alarm, clears only the expired receipt and keeps an idle g
   expect(after.session?.revision).toBe(before.session?.revision);
   expect((await post("/resume", host)).player_id).toBe(host.player_id);
 }, 10_000);
+
+it("repairs missed expiry alarms for an idle lobby and a finished game without further traffic", async () => {
+  const { worker, game_id, read, db, post } = await fixture();
+  const idle = await post("/create", { name: "Idle" });
+  const other = await post("/create", { name: "Keep" });
+  const finished = await read();
+  const game = restore(finished.session!.game);
+  game.game_phase = "finished";
+  finished.session!.game = snapshot(game);
+  finished.expiresAt = Date.now() + 1500;
+  const gameDb = await db();
+  const idleDb = await worker.storage(idle.game_id);
+  await gameDb.exec("UPDATE room SET state=?", JSON.stringify(finished));
+  await idleDb.exec("UPDATE room SET state=json_set(state, '$.expiresAt', 1)");
+  const lobby = (id: string) => fetch(`${worker.url}/lobby/${id}`).then(r => r.json());
+  expect(await lobby(game_id)).toMatchObject({ started: true });
+  expect(await lobby(idle.game_id)).toEqual({ error: "Game not found" });
+  const schema = "SELECT 1 FROM sqlite_master WHERE name='room'";
+  for (const sql of [idleDb, gameDb]) {
+    await expect.poll(() => sql.exec(schema), { timeout: 5000 }).toEqual([]);
+  }
+  expect(await lobby(game_id)).toEqual({ error: "Game not found" });
+  expect(await lobby(other.game_id)).toMatchObject({ count: 1 });
+}, 15_000);
 
 it("removes only explicitly expired fixtures and never reopens an unknown or cleared room", async () => {
   const { worker, db, connect, game_id, post } = await fixture();

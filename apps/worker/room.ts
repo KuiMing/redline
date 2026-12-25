@@ -57,6 +57,8 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
     const response: Payload = await this.ctx.blockConcurrencyWhile(async (): Promise<Payload> => {
       const { storage } = this.ctx;
       const save = load(storage, this.id);
+      // Repair a missing cleanup alarm even when this request is already too late.
+      if (save) await this.ensureAlarm(save);
       if ((!save && path !== "/create") || (save?.expiresAt != null && save.expiresAt <= Date.now())) {
         return { error: "Game not found" };
       }
@@ -69,10 +71,7 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
         },
         this.id,
       );
-      if (save) {
-        lobby.restore(save.lobby);
-        await this.ensureAlarm(save);
-      }
+      if (save) lobby.restore(save.lobby);
       if (path.startsWith("/lobby/")) return lobby.getLobby(this.id);
       const now = Date.now();
       const previous = save && liveListing(save, now);
