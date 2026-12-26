@@ -1356,12 +1356,30 @@ export class CardPlayMixin {
       const selected = options[index];
       context = { ...(choice.context ?? {}) };
       context.choice_index = index;
+      source_name = context.card_name || (choice.source_name ?? null);
+      range_limit = integer(context.range_limit ?? 1);
+      if (
+        source_name === "情報網" &&
+        listOf(selected.effect ?? []).some((nested) => isRecord(nested) && nested.type === "dissolve")
+      ) {
+        targets = this._interactive_support_dissolve_targets(
+          player,
+          false,
+          range_limit,
+          this._target_players_for_interaction(player, context.target_player_id ?? null),
+          context.target_region ?? null,
+          true,
+        );
+        // Reject before touching the choice, so the player can still pick the other option.
+        if (!present(targets)) {
+          return { error: "目前沒有可瓦解的對手組織。" };
+        }
+      }
       this.pending_choice = null;
       result = null;
       pending_target_result = null;
       for (const nested of selected.effect ?? []) {
         const nested_type = isRecord(nested) ? (nested.type ?? null) : null;
-        source_name = context.card_name || (choice.source_name ?? null);
         if (nested_type === "add_internal_conflict" && source_name === "情報網") {
           recipients = this._intel_network_recipient_targets(player);
           if (present(recipients)) {
@@ -1385,27 +1403,15 @@ export class CardPlayMixin {
           }
         }
         if (nested_type === "dissolve" && source_name === "情報網") {
-          range_limit = integer(context.range_limit ?? 1);
-          const target_region = context.target_region ?? null;
-          targets = this._interactive_support_dissolve_targets(
+          pending_target_result = this._set_pending_target_choice(
             player,
-            false,
-            range_limit,
-            this._target_players_for_interaction(player, context.target_player_id ?? null),
-            target_region,
-            true,
+            "intel_network_dissolve_target",
+            targets,
+            `情報網：選擇 1 個要瓦解的 ${range_limit} 格內敵方組織。`,
+            { source_name: "情報網", context: context, ...this._dissolve_cancel_kwargs(context) },
           );
-          if (present(targets)) {
-            pending_target_result = this._set_pending_target_choice(
-              player,
-              "intel_network_dissolve_target",
-              targets,
-              `情報網：選擇 1 個要瓦解的 ${range_limit} 格內敵方組織。`,
-              { source_name: "情報網", context: context, ...this._dissolve_cancel_kwargs(context) },
-            );
-            result = pending_target_result;
-            continue;
-          }
+          result = pending_target_result;
+          continue;
         }
         nested_result = this.effect_engine.execute(nested, player, this, context);
         if (isRecord(nested_result) && present(nested_result.pending_choice ?? null)) {

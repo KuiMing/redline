@@ -2220,6 +2220,9 @@ body.joycon-help-open {
 }
 
 .unavailable-action-modal {
+  /* 提示必須蓋在仍開著的待選視窗（.modal-overlay 50）與其他玩家動態（55）之上，與控制器 MODAL_SCOPES 的優先順序一致；
+     同為 50 時 DOM 較後面的 #choiceModal 會把提示整個蓋住（情報網 B 無合法目標）。 */
+  z-index: 56;
   background: rgba(4, 8, 14, 0.62);
 }
 
