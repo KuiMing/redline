@@ -68,7 +68,7 @@ def actions(game):
     yield '走漏風聲', 'supply fallback', dict(supply={'內鬥': 0})
     yield '走漏風聲', 'no supply', dict(supply=NO_CONFLICT)
     yield '情報網', 'dissolve', dict(picks=[1, 0])
-    yield '情報網', 'dissolve with no target', dict(picks=[1], enemy_towns=[])
+    yield '情報網', 'dissolve with no target', dict(picks=[1], enemy_towns=[], reject=True)
     yield '情報網', 'three recipients', dict(extra=2, picks=[0, [2, 1, 0]])
     yield '情報網', 'duplicate recipients', dict(extra=1, picks=[0, [0, 0]], reject=True)
     for ids in (None, [], ['b', 'b'], ['a'], ['b', 'c', 'd']):
