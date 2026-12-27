@@ -102,6 +102,97 @@ test('觸發範圍：換到下一位玩家（同一張事件）或下一張事�
   assert.equal(t.render(state({ turn: 4, current_event: { id: 'ev-8', name: '新事件' } }), 'p1').open, true);
 });
 
+// 對手的卡牌強制這一席棄牌（擁有者不是目前行動玩家）：控制權暫時交出去再交回來，不是新回合也不是新事件。
+const PEER_CARD_CHOICES = [
+  ['武裝者', 'armed_target_discard', 'card_choice'],
+  ['武裝小隊', 'armed_target_discard', 'multi_card_choice'],
+  ['誘導虛耗', 'bait_exhaustion_target_discard', 'card_choice'],
+  ['天方奧援', 'tianfang_support_target_discard', 'card_choice'],
+  ['時代加成（紅軍出牌）', 'era_bonus_discard_on_red_card', 'card_choice'],
+];
+
+for (const [card, choiceKey, type] of PEER_CARD_CHOICES) {
+  const owned = { type, choice_key: choiceKey, choice_id: 'c-9', player_id: 'p2', source_name: card, cards: ['領導', '領導'] };
+  // 非擁有者看到的投影：TS project() 清掉卡牌與 choice_id，但保留 type／choice_key／player_id。
+  const masked = { ...owned, choice_id: null, cards: [] };
+
+  test(`對手卡牌強制選擇（${card}）：交出與交回控制權都不再自動揭示同一張事件，含重新載入與重複 render`, () => {
+    const t = tab();
+    const ids = { current_player_id: 'p1' };
+    assert.equal(t.render(state(ids), 'p1').open, true, '行動者自己的回合照常揭示一次');
+    assert.equal(t.render(state({ ...ids, pending_choice: masked }), 'p1').open, false);
+    // 交給被指定的玩家：整頁重新載入後重複 render，再重新載入一次。
+    for (let i = 0; i < 2; i += 1) {
+      t.reload();
+      for (let n = 0; n < 2; n += 1) {
+        const d = t.render(state({ ...ids, pending_choice: owned }), 'p2');
+        assert.equal(d.open, false);
+        assert.equal(d.closeForReaction, false, '不是取消反應：不強制關閉手動開啟的事件卡');
+      }
+    }
+    // 棄牌完成：被指定的玩家（尚未交回）與行動者，重新載入或重複 render 都不補開。
+    const after = state({ ...ids, action_log: ['discarded'] });
+    assert.equal(t.render(after, 'p2').open, false);
+    for (const viewer of ['p2', 'p1', 'p1']) {
+      t.reload();
+      assert.equal(t.render(after, viewer).open, false, viewer);
+      assert.equal(t.render(after, viewer).open, false, viewer);
+    }
+    assert.equal(t.mem.opened, 1);
+    // 真正換到對手的回合、以及下一張事件：維持既有自動揭示。
+    t.reload();
+    assert.equal(t.render(state({ current_player: 'P2', current_player_id: 'p2' }), 'p2').open, true);
+    t.reload();
+    assert.equal(t.render(state({ ...ids, turn: 4, current_event: { id: 'ev-8', name: '新事件' } }), 'p1').open, true);
+  });
+
+  test(`對手卡牌強制選擇（${card}）：時代關卡通知採相同規則，新的通知仍照常顯示`, () => {
+    const eraKey = 'era:era-1:3';
+    const during = E.decideAutoReveal({ state: state({ pending_choice: owned }), viewerId: 'p2', suppressed: [], keyOverride: eraKey });
+    assert.equal(during.open, false);
+    const back = { state: state(), viewerId: 'p1', suppressed: E.rememberSuppressed([], G, during.record).tokens };
+    assert.equal(E.decideAutoReveal({ ...back, keyOverride: eraKey }).open, false);
+    assert.equal(E.decideAutoReveal({ ...back, keyOverride: 'era:era-2:perm' }).open, true);
+  });
+}
+
+test('取消反應放行後接著強制棄牌（武裝者）：整段只揭示過一次', () => {
+  const t = tab();
+  t.render(state(), 'p1');
+  t.reload();
+  assert.equal(t.render(state({ pending_choice: reaction('p2', { played_card_name: '武裝者' }) }), 'p2').closeForReaction, true);
+  const forced = { type: 'card_choice', choice_key: 'armed_target_discard', choice_id: 'c-2', player_id: 'p2' };
+  t.reload();
+  assert.equal(t.render(state({ pending_choice: forced }), 'p2').open, false);
+  t.reload();
+  assert.equal(t.render(state(), 'p1').open, false);
+  assert.equal(t.mem.opened, 1);
+});
+
+for (const choiceKey of [
+  'draw_then_discard_choice', 'trash_from_hand_or_discard', 'bait_exhaustion_target', 'red_army_ccdi_discard_draw', // 自己的選擇
+  'event_discard_self', 'event_red_dissolve', 'event_build_organization', // 事件結算
+  'era_red_discard_to_build_near_target', 'era_inspect_deck_top_and_reorder', 'guerrilla_reward', // 時代啟動／陣營能力
+]) {
+  test(`不是對手卡牌強制的選擇（${choiceKey}）：不抑制、不留下 token`, () => {
+    const choice = { type: 'card_choice', choice_key: choiceKey, player_id: 'p2', choice_id: 'x' };
+    const d = tab().render(state({ pending_choice: choice }), 'p2');
+    assert.equal(d.open, true);
+    assert.equal(d.record, null);
+  });
+}
+
+test('同名玩家：抑制範圍以玩家 id 區分，換到同名對手的回合仍照常揭示', () => {
+  const t = tab();
+  const forced = { type: 'card_choice', choice_key: 'armed_target_discard', choice_id: 'c-3', player_id: 'p2' };
+  const turnOf = id => ({ current_player: '同名', current_player_id: id });
+  t.render(state({ ...turnOf('p1'), pending_choice: forced }), 'p2');
+  t.reload();
+  assert.equal(t.render(state(turnOf('p1')), 'p1').open, false);
+  t.reload();
+  assert.equal(t.render(state(turnOf('p2')), 'p2').open, true);
+});
+
 test('其他 pending choice（不是取消反應）不影響既有自動揭示', () => {
   const t = tab();
   assert.equal(t.render(state({ pending_choice: { type: 'card_choice', player_id: 'p1', choice_id: 'x' } }), 'p1').open, true);

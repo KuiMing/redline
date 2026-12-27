@@ -10,6 +10,8 @@
  *   - 取消反應視窗開著（state.pending_choice.type === 'reaction_choice'，所有 viewer 都看得到這個公開狀態）時，
  *     事件卡與時代關卡一律不自動揭示，並記下「這一次觸發」的 token（內容 key＋目前行動玩家）。
  *   - 之後同一 token（同一張事件卡、仍是同一位玩家的回合）的 render——含反應結束後整頁重新載入回行動者——都不再自動揭示。
+ *   - 對手的卡牌強制另一位玩家選牌棄掉（武裝者／武裝小隊等，見 PEER_CARD_CHOICE_KEYS）同樣只是暫時交出控制權：採相同的
+ *     不揭示與 token 規則，但不關閉已開啟的揭示。自己的選擇、事件結算、時代啟動與陣營能力的選擇不在此列。
  *   - 換到下一位玩家或下一張事件卡＝新的 token，維持原本的自動揭示。手動開啟（事件卡分頁）不受影響。
  *   - 遊戲已結束（winner／finished）不再自動揭示：勝利畫面是唯一的結果畫面。
  * token 存在 sessionStorage（同一分頁跨重新載入；換席位的整頁重新載入仍是同一分頁）。內容不可信，一律正規化。
@@ -24,6 +26,13 @@
   const STORAGE_KEY = 'redline.eventRevealSuppressed.v1';
   const MAX_TOKENS = 16;
   const MAX_TOKEN_LENGTH = 512;
+  // 出牌者的卡牌把選擇交給另一位玩家的 choice_key（Python 與 TS 投影相同，非擁有者也看得到）。新增這類卡牌時要一併加入。
+  const PEER_CARD_CHOICE_KEYS = Object.freeze([
+    'armed_target_discard', // 武裝者／武裝小隊／武裝集團
+    'bait_exhaustion_target_discard', // 誘導虛耗
+    'tianfang_support_target_discard', // 天方奧援
+    'era_bonus_discard_on_red_card', // 時代加成：紅軍打出指定卡牌後，對手棄牌
+  ]);
 
   function isId(v) { return typeof v === 'string' && v.length > 0 && v.length <= 128; }
 
@@ -39,10 +48,16 @@
     return !!(state && state.pending_choice && state.pending_choice.type === 'reaction_choice');
   }
 
-  /** 這一次觸發的範圍：同一張事件卡（回合事件 key）且仍是同一位目前行動玩家。 */
+  /** 對手的卡牌正在強制另一位玩家選擇（控制權暫時交出，行動玩家不變）。 */
+  function peerCardChoiceOpen(state) {
+    return !!(state && state.pending_choice && PEER_CARD_CHOICE_KEYS.includes(state.pending_choice.choice_key));
+  }
+
+  /** 這一次觸發的範圍：同一張事件卡（回合事件 key）且仍是同一位目前行動玩家（優先用 id：玩家可以同名）。 */
   function suppressionToken(state, key) {
     if (!key) return null;
-    const current = typeof (state && state.current_player) === 'string' ? state.current_player : '';
+    const player = state && (state.current_player_id ?? state.current_player);
+    const current = typeof player === 'string' ? player : '';
     return `${key}|${current}`.slice(0, MAX_TOKEN_LENGTH);
   }
 
@@ -90,7 +105,7 @@
     // 遊戲已結束：勝利畫面才是結果，不再自動揭示事件卡（客廳輪流結束時整頁切回 P1 也不會蓋住勝利畫面）。
     if (state.winner || String(state.game_phase || '').toLowerCase().includes('finished')) return out;
     const token = suppressionToken(state, key);
-    if (reaction) return { ...out, record: token };
+    if (reaction || peerCardChoiceOpen(state)) return { ...out, record: token };
     if (lastKey === key) return out;
     if ((Array.isArray(suppressed) ? suppressed : []).includes(token)) return out;
     return { ...out, open: true };
