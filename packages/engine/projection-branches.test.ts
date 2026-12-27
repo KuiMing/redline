@@ -435,6 +435,84 @@ test.each([
   expect(game.project("b").players[1]).toMatchObject({ hand: names.slice(0, -1), discard_pile: names.slice(-1) });
 });
 
+const privateHand = ["PRIVATE-DISCARD-1", "PRIVATE-KEPT", "PRIVATE-DISCARD-2"];
+
+/** Red plays `name` and B is left choosing `count` cards to discard; C only watches. */
+function forcedDiscard(name: string, key: string, count: number) {
+  const game = setup({ a: "red_army", b: "hong_kong", c: "liberals" });
+  const [actor, owner] = game.players;
+  owner.organizations = { 天津: 1 };
+  owner.hand = privateHand.map(card);
+  actor.hand = [name.endsWith("奧援") ? game._make_support_card(name) : card(name)];
+  if (key.startsWith("era_")) game.era_engine.activate_era("hong_kong");
+  expect(apply(game, "a", { action: "play_card", index: 0, mode: "action", target_player_id: "b" }).error).toBeUndefined();
+  // Optional costs and target menus come first.
+  for (let step = 0; step < 3 && game.pending_choice?.player_id === "a"; step++) {
+    const targets: { id?: string; player_id?: string }[] = game.pending_choice.targets ?? [];
+    choose(game, "a", Math.max(0, targets.findIndex(t => (t.player_id ?? t.id) === "b")));
+  }
+  expect(game.pending_choice).toMatchObject({ type: count > 1 ? "multi_card_choice" : "card_choice", choice_key: key, player_id: "b" });
+  return game;
+}
+
+/** state(viewer) hides only the candidates; project() also keeps its generic prompt and null ID. */
+function expectPrivateDiscard(game: Game, source_name: string) {
+  const own = game.state("b").pending_choice!;
+  expect(own).toMatchObject({ player_id: "b", source_name, cards: privateHand,
+    choice_id: expect.stringMatching(/./), prompt: expect.stringContaining(source_name) });
+  for (const id of ["a", "c", "not-a-seat"]) {
+    const view = game.state(id);
+    expect(view.pending_choice).toEqual({ ...own, cards: [] });
+    expect(JSON.stringify(view)).not.toContain("PRIVATE-");
+  }
+  for (const id of ["a", "c"]) {
+    const view = game.project(id);
+    expect(view.pending_choice).toEqual({ ...own, cards: [], choice_id: null, prompt: "等待其他玩家完成選擇。" });
+    expect(JSON.stringify(view)).not.toContain("PRIVATE-");
+  }
+  expect(game.project("b").pending_choice).toEqual(own);
+  // Redaction never reaches the diagnostic view or the authoritative choice.
+  expect(game.state(null).pending_choice).toEqual(own);
+  expect(game.pending_choice?.cards).toEqual(game.players[1].hand);
+}
+
+test.each([
+  ["武裝者", "armed_target_discard", 1],
+  ["武裝小隊", "armed_target_discard", 2],
+  ["武裝集團", "armed_target_discard", 2],
+  ["誘導虛耗", "bait_exhaustion_target_discard", 1],
+  ["天方奧援", "tianfang_support_target_discard", 1],
+  ["內應間諜", "era_bonus_discard_on_red_card", 1],
+] as const)("%s (%s ×%i): candidate hand cards stay private until discarded", (name, key, count) => {
+  const game = forcedDiscard(name, key, count);
+  expectPrivateDiscard(game, key.startsWith("era_") ? game.era_engine.get_active_era_details()[0].name : name);
+  choose(game, "b", count > 1 ? [0, 2] : 0);
+  const discarded = [privateHand[0], privateHand[2]].slice(0, count);
+  for (const id of ["a", "c"]) for (const view of [game.state(id), game.project(id)]) {
+    expect(view.players[1].discard_pile).toEqual(discarded);
+    expect(view.players[1].hand).toEqual(Array(3 - count).fill("未知手牌"));
+    expect(JSON.stringify(view)).not.toContain("PRIVATE-KEPT");
+  }
+});
+
+test("a multi-card era discard is private too", () => {
+  const game = setup({ a: "red_army", b: "hong_kong", c: "liberals" });
+  game.players[1].hand = privateHand.map(card);
+  game._start_era_followup_discard_choice({
+    era_id: "hong_kong", era_name: "時代", card_name: "內應間諜", discard_count: 2, target_player_id: "b", initiator_player_id: "a",
+  });
+  expect(game.pending_choice).toMatchObject({ type: "multi_card_choice", choice_key: "era_bonus_discard_on_red_card", count: 2 });
+  expectPrivateDiscard(game, "時代");
+});
+
+test("state(viewer) still shows an unrelated public card choice to everyone", () => {
+  const game = setup({ a: "red_army", b: "hong_kong", c: "liberals" });
+  game._set_pending_card_choice(game.players[0], "use_purchase_area_card", [...game.purchase_area], "請從購買區選 1 張牌。", { source_name: "企業人脈" });
+  const cards = game.purchase_area.map(c => c.name);
+  expect(cards).not.toEqual([]);
+  for (const id of ["a", "b", "c", null]) expect(game.state(id).pending_choice).toMatchObject({ cards });
+});
+
 test("1294, 1296: recruiting blocks even the otherwise legal 桃園 → 宜蘭 move and all unrelated board actions", () => {
   const game = setup({ t: "taiwan_green", r: "red_army" });
   const [tw, red] = game.players;

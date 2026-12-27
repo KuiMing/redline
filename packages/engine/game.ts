@@ -34,7 +34,7 @@ import {
   event_modifier_active,
 } from "./card-rules.ts";
 import { catalog } from "./catalog.ts";
-import { choice_is_card_map_interaction } from "./choice-rules.ts";
+import { PRIVATE_FORCED_DISCARD_CHOICE_KEYS, choice_is_card_map_interaction } from "./choice-rules.ts";
 import {
   contains,
   entries as pairs,
@@ -5078,6 +5078,14 @@ export class Game extends CardPlayMixin {
         serialized_pending_cards = [];
         pending_prompt = `等待 ${pending_choice_owner?.name ?? "玩家"} 完成私人卡牌選擇。`;
         pending_source_name = "等待私人選擇";
+      } else if (
+        contains(PRIVATE_FORCED_DISCARD_CHOICE_KEYS, this.pending_choice.choice_key ?? null) &&
+        !present(pending_is_for_viewer)
+      ) {
+        // Only the candidates are private; the prompt and source name no hand card.
+        serialized_pending_cards = [];
+        pending_prompt = this.pending_choice.prompt ?? null;
+        pending_source_name = this.pending_choice.source_name ?? null;
       } else {
         serialized_pending_cards = listOf(pending_cards).map((card) =>
           isRecord(card) && contains(card, "name") && !contains(card, "card")
