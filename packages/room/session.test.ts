@@ -364,6 +364,55 @@ it("reports the borrowed 企業人脈 slot and movement to its owner, not the pr
   expect(peer.last().last_action_result).toBeUndefined();
 });
 
+it.each([
+  ["武裝者", "armed_target_discard", 1],
+  ["武裝小隊", "armed_target_discard", 2],
+  ["武裝集團", "armed_target_discard", 2],
+  ["誘導虛耗", "bait_exhaustion_target_discard", 1],
+  ["天方奧援", "tianfang_support_target_discard", 1],
+  ["內應間諜", "era_bonus_discard_on_red_card", 1],
+] as const)("never sends the %s (%s ×%i) discard candidates to the actor or a third seat", (name, key, count) => {
+  const { room, connect } = fixture();
+  const game = room.game;
+  const [red, target, third] = game.players;
+  const hand = ["PRIVATE-DISCARD-1", "PRIVATE-KEPT", "PRIVATE-DISCARD-2"];
+  const def = game.structured_cards.find((c: Data) => c.name === name);
+  red.hand = [def ? new Card(name, def.type, def.resources) : game._make_support_card(name)];
+  target.faction_id = "hong_kong";
+  target.organizations = { 天津: 1 };
+  target.hand = hand.map((card) => new Card(card, "command"));
+  third.hand = [];
+  if (key.startsWith("era_")) game.era_engine.activate_era("hong_kong");
+  const actor = connect("a"),
+    owner = connect("b"),
+    peer = connect("c");
+  actor.message({ ...play, target_player_id: "b" });
+  // Optional costs and target menus come first.
+  for (let step = 0; step < 3 && actor.last().pending_choice?.player_id === "a"; step++) {
+    const { choice_id, targets } = actor.last().pending_choice;
+    const index = Math.max(0, targets.findIndex((t: Data) => (t.player_id ?? t.id) === "b"));
+    actor.message({ action: "resolve_choice", choice_id, index });
+  }
+  const { choice_id, ...choice } = owner.last().pending_choice;
+  expect(choice).toMatchObject({ choice_key: key, player_id: "b", cards: hand });
+  // Rejections and reconnects resend the whole view.
+  actor.message({ action: "resolve_choice", choice_id: "guess", index: 0 });
+  peer.message(advance);
+  expect([actor.last().error, peer.last().error]).toEqual([expect.any(String), expect.any(String)]);
+  const seats = [actor, peer, connect("a"), connect("c")];
+  for (const seat of seats) {
+    expect(seat.last().pending_choice).toMatchObject({ choice_key: key, player_id: "b", choice_id: null, cards: [] });
+    expect(JSON.stringify(seat.messages)).not.toContain("PRIVATE-");
+  }
+
+  owner.message({ action: "resolve_choice", choice_id, index: count > 1 ? [0, 2] : 0 });
+  expect(owner.last().error).toBeUndefined();
+  for (const seat of seats) {
+    expect(seat.last().players[1].discard_pile).toEqual([hand[0], hand[2]].slice(0, count));
+    expect(JSON.stringify(seat.messages)).not.toContain("PRIVATE-KEPT");
+  }
+});
+
 function securityGame(mixed = false) {
   const seats: [string, string][] = [
     ["red", "Red"],

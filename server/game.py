@@ -109,7 +109,7 @@ from server.game_organization_scope_rules import (
     player_region_org_count,
     player_requirement_org_count,
 )
-from server.game_choice_rules import choice_is_card_map_interaction
+from server.game_choice_rules import PRIVATE_FORCED_DISCARD_CHOICE_KEYS, choice_is_card_map_interaction
 from server.game_build_eligibility_rules import (
     camp_token_for_player,
     red_army_base_build_blocked,
@@ -4465,6 +4465,7 @@ class Game(CardPlayMixin):
             pending_is_reaction = self.pending_choice.get('type') == 'reaction_choice'
             pending_is_event_discard = self.pending_choice.get('choice_key') == 'event_discard_self'
             pending_is_private_trash = self.pending_choice.get('choice_key') == 'trash_from_hand_or_discard'
+            pending_is_forced_discard = self.pending_choice.get('choice_key') in PRIVATE_FORCED_DISCARD_CHOICE_KEYS
             pending_is_for_viewer = viewer_player_id is None or self.pending_choice.get('player_id') == viewer_player_id
             pending_cards = self.pending_choice.get('cards') or []
             if pending_is_reaction and not pending_is_for_viewer:
@@ -4479,6 +4480,11 @@ class Game(CardPlayMixin):
                 serialized_pending_cards = []
                 pending_prompt = f"等待 {getattr(pending_choice_owner, 'name', '玩家')} 完成私人卡牌選擇。"
                 pending_source_name = '等待私人選擇'
+            elif pending_is_forced_discard and not pending_is_for_viewer:
+                # 只遮蔽候選手牌；提示與來源是公開資訊，照原樣投影。
+                serialized_pending_cards = []
+                pending_prompt = self.pending_choice.get('prompt')
+                pending_source_name = self.pending_choice.get('source_name')
             else:
                 serialized_pending_cards = [
                     dict(card) if isinstance(card, dict) and 'name' in card and 'card' not in card else {
