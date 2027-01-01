@@ -326,8 +326,12 @@ async function restart({ page, bridge }: Table, initiator: string, shot: string)
   expect(await page.locator(".rl-pad-focus").count()).toBe(0);
   bridge.press(p1, "down");
   await page.locator(".rl-pad-focus:focus").waitFor();
-  // Worker also offers a refresh button above the room list, to the right of entry.
-  if (await page.isVisible("#onlineRooms .rl-pad-focus")) bridge.press(p1, "left");
+  // Worker lists public rooms to the right of both cards, so focus starts on its refresh button.
+  if (await page.isVisible("#onlineRooms .rl-pad-focus")) {
+    bridge.press(p1, "left");
+    await focus(page, "#sfCreateAi");
+    bridge.press(p1, "left");
+  }
   await focus(page, "#sfCreateHuman");
   bridge.press(p1, "A");
   await page.locator("#sfPairing").waitFor();
