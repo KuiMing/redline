@@ -50,6 +50,8 @@ Joy-Con ×N ─▶ Finally the Controller Works ─UDP 127.0.0.1:24800–24803�
   tools/joycon_bridge/run_mac.sh --allow-origin http://192.168.1.20:8100
   ```
 
+  公開 https 網站也要列出完整來源，例如 `--allow-origin https://redline.narumitw.workers.dev`。不支援萬用字元。
+
   頁面端永遠連玩家自己 Mac 的 `ws://127.0.0.1`（不是遠端主機）。
 - 封包內容會驗證：magic、長度、NaN/Inf、搖桿範圍（超出 ±1.01 整筆丟棄）。
 - UDP 執行緒與 WebSocket 共用狀態都在同一把 lock 內存取；UDP 來源停止超過 1 秒就不再送 frame，瀏覽器端據此判定 stale。
@@ -73,5 +75,5 @@ Joy-Con ×N ─▶ Finally the Controller Works ─UDP 127.0.0.1:24800–24803�
 
 - **S2B1 預設使用 Finally the Controller Works v0.2.0 的 44-byte 格式。** 按鍵位於 u32 buttons（右手 offset 8、9；左手 offset 9、10）；右手用右搖桿 rx、ry（offset 20、24），左手用左搖桿 lx、ly（offset 12、16）。左手欄位尚未實機確認（見 `TODO.md`）。
   如未來版本變更 wire format，可加 `--dump-packets` 對照封包，並用 `--buttons-offset`／`--stick-offset` 暫時覆寫。
-- **https 頁面可能擋 `ws://127.0.0.1`（mixed content）。** 是否擋下取決於瀏覽器（Safari 會擋；Chrome／Firefox 對 loopback 通常放行，但不保證）。
-  這一版沒有提供 `wss://` bridge（需要本機憑證）。目前 dev／區網是 http，請用 http 頁面；若頁面是 https 且連不上，設定面板會顯示警語，請改用 http 位址。
+- **公開 https 頁面需要瀏覽器允許本機連線。** 新版 Chromium 會先詢問（Local Network Access）；允許後 `ws://127.0.0.1` 可用，不需要 `wss://` 或本機憑證。
+  步驟與連不上時的處理見 [`docs/joycon_controller.md`](../../docs/joycon_controller.md#搭配公開-https-網站macos)。其他瀏覽器可能不允許，連不上時請改用 Chrome。

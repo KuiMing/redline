@@ -16,14 +16,15 @@ SL 的固定層級現在是 zoom 9（北美目標約 −6 萬 px）；SL 之後�
 """
 from __future__ import annotations
 
-import json
+import re
 import time
+from urllib.parse import urlencode
 
 import pytest
 import requests
 
 from test_propagandist_joycon_browser import (  # noqa: F401  (app_url／browser 是 pytest fixture)
-    BITS, MOCK_BRIDGE, app_url, browser, dismiss_modals, focused_choice_town, me, org_counts, pad, pending, settle, wait_until,
+    BITS, MOCK_BRIDGE, ROOT, app_url, browser, dismiss_modals, focused_choice_town, me, org_counts, pad, pending, settle, wait_until,
 )
 
 KEYS = {**BITS, "SL": (0, 0x20), "ZR": (0, 0x80)}
@@ -150,20 +151,41 @@ def last_ack(page, display):
 
 # ------------------------------------------------------------------ flows
 
+def open_fixture_page(ctx, app_url, display, setup):
+    """由前端既有的牌局網址入座。先開首頁再注入 connect() 會讓首頁導覽和 WebGL 在對局中持續運作。"""
+    page = ctx.new_page()
+    # 使用與 Worker 同版的真 Leaflet；外部字型與 OpenFreeMap 底圖走前端離線備援。
+    leaflet = ROOT / "apps/worker/dist/public/leaflet"
+    if not leaflet.is_dir():
+        leaflet = ROOT / "apps/worker/node_modules/leaflet/dist"
+
+    def offline(route):
+        url = route.request.url
+        if url in ("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"):
+            route.fulfill(path=leaflet / url.rsplit("/", 1)[1])
+        else:
+            route.abort()
+
+    page.route(re.compile(r"^https?://(?!127\.0\.0\.1:)"), offline)
+    query = urlencode({"display": display, "game_id": setup["game_id"], "player_id": setup["player_id"]})
+    page.goto(f"{app_url}/?{query}")
+    page.wait_for_function("window.lastGameState?.players.some(p => p.id === playerId)")
+    page.locator("#hudMainRow .hud-chip").first.wait_for(state="visible")
+    page.wait_for_function("window.RedlineController.getState().status === 'connected'")
+    assert page.evaluate("window.RedlineStartFlow.getState().step") == "done"
+    settle(page, display)
+    return page
+
+
 def open_thinker_game(browser, app_url, display):
     # 測試牌局的開局事件是隨機的，少數事件會先開一個別的 pending choice：換一局，讓情境固定從思想家開始。
     for _ in range(6):
         ctx = browser.new_context(viewport={"width": 1280, "height": 720})
         ctx.add_init_script(SEND_SPY)  # 先於 mock bridge：真正的 WebSocket.prototype.send
         ctx.add_init_script(MOCK_BRIDGE)
-        page = ctx.new_page()
-        page.goto(app_url + f"/?display={display}")
         setup = requests.post(app_url + "/test/setup-remove-to-purchase", json=FIXTURE, timeout=10).json()
         assert setup.get("game_id") and setup.get("hand") == ["思想家"], setup
-        page.evaluate(f"gameId = {json.dumps(setup['game_id'])}; playerId = {json.dumps(setup['player_id'])}; connect();")
-        page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
-        page.wait_for_function("window.RedlineController.getState().status === 'connected'")
-        time.sleep(0.8)
+        page = open_fixture_page(ctx, app_url, display, setup)
         if pending(page) is None and me(page)["hand"] == ["思想家"]:
             return page
         ctx.close()

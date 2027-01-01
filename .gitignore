@@ -1,3 +1,14 @@
+# Local TypeScript server
+node_modules/
+test-results/
+playwright-report/
+
+# Worker assets and isolated local storage
+/apps/worker/dist/
+.wrangler/
+/apps/worker/.cloudflare/
+.dev.vars*
+
 # Python cache / local tooling
 __pycache__/
 *.py[cod]

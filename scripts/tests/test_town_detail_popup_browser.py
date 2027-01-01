@@ -12,7 +12,6 @@ marker 上以最新內容重新開啟；Joy-Con B 的第一下只關閉說明（
 """
 from __future__ import annotations
 
-import json
 import time
 
 import pytest
@@ -21,7 +20,7 @@ import requests
 from test_propagandist_joycon_browser import (  # noqa: F401  (app_url／browser 是 pytest fixture)
     BITS, MOCK_BRIDGE, app_url, browser, dismiss_modals, focused_choice_town, me, pad, pending, settle, wait_until,
 )
-from test_thinker_sl_focus_joycon_browser import open_thinker_game, play_thinker
+from test_thinker_sl_focus_joycon_browser import open_fixture_page, open_thinker_game, play_thinker
 
 KEYS = {**BITS, "SL": (0, 0x20), "ZR": (0, 0x80)}
 NAV = {"right": (1, 0), "left": (-1, 0), "down": (0, 1), "up": (0, -1)}
@@ -51,18 +50,13 @@ def stick(page, direction, hold=0.15, after=0.35):
 
 
 def open_move_game(browser, app_url, display):
-    """行動階段、自己的回合、根據地有組織且有遷移次數；開局隨機事件若先開了別的 pending choice 就換一局。"""
+    """行動階段、自己的回合、臺中有組織且有遷移次數；開局隨機事件若先開了別的 pending choice 就換一局。"""
     for _ in range(6):
         ctx = browser.new_context(viewport={"width": 1280, "height": 720})
         ctx.add_init_script(MOCK_BRIDGE)
-        page = ctx.new_page()
-        page.goto(app_url + f"/?display={display}")
         setup = requests.post(app_url + "/test/setup-move-confirmation-proof", json={"mover_town": BASE}, timeout=10).json()
         assert setup.get("game_id") and setup.get("player_id"), setup
-        page.evaluate(f"gameId = {json.dumps(setup['game_id'])}; playerId = {json.dumps(setup['player_id'])}; connect();")
-        page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
-        page.wait_for_function("window.RedlineController.getState().status === 'connected'")
-        time.sleep(0.8)
+        page = open_fixture_page(ctx, app_url, display, setup)
         if pending(page) is None:
             return page
         ctx.close()
@@ -98,12 +92,11 @@ def view(page):
 
 def open_map(page):
     page.click('.game-tab[data-view="map"]')
-    frame_el = wait_until(lambda: page.query_selector("#strategicMapFrame"))
-    assert frame_el
-    wait_until(lambda: frame(page) and frame(page).evaluate(
-        "typeof window.__townDetailForTest === 'function' && typeof currentMarkers !== 'undefined' && currentMarkers.size > 0"
-        " && !!lastGameState"), timeout=20)
-    time.sleep(0.6)
+    page.wait_for_function("window.RedlineController.getState().map?.scope === 'move'", timeout=20000)
+    assert frame(page).evaluate(
+        "typeof window.__townDetailForTest === 'function' && currentMarkers.size > 0 && !!lastGameState"
+    )
+    settle(page, "desktop")
 
 
 def town_point(page, town, zoom=7):
@@ -252,8 +245,8 @@ def test_joycon_a_selects_with_detail_first_b_only_closes_it_second_b_runs_the_o
     press(page, "A")
     assert wait_until(lambda: (map_state(page)["pendingMoveTarget"] or {}).get("to") == target), map_state(page)
     assert_only_detail(page, target)
-    wait_until(lambda: (pad(page)["map"] or {}).get("detail") == target)
-    assert "B 關閉城鎮說明" in page.evaluate("document.getElementById('padHint')?.textContent || ''")
+    assert frame(page).evaluate("window.__redlineControllerAdapter.snapshot().detail") == target
+    assert wait_until(lambda: "B 關閉城鎮說明" in page.locator("#padHint").text_content())
 
     # 第一下 B：只關閉說明；選取、預備移動、地圖分頁、控制器焦點都保留。
     before_focus = (pad(page)["focusKind"], pad(page)["focusTown"])

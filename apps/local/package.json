@@ -1,0 +1,11 @@
+{
+  "name": "@redline/local",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "1.19.20",
+    "hono": "4.13.28",
+    "leaflet": "1.9.4",
+    "ws": "8.23.4"
+  }
+}

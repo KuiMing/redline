@@ -162,6 +162,16 @@
 
   function phaseOf(state) { return String((state && state.game_phase) || '').toLowerCase(); }
 
+  /** 普通回合只認 ID。只有舊訊息未提供 ID 時，才用唯一匹配的姓名。 */
+  function currentPlayer(state) {
+    if (!state || !Array.isArray(state.players)) return null;
+    const byId = 'current_player_id' in state;
+    const current = byId ? state.current_player_id : state.current_player;
+    if (typeof current !== 'string' || !current) return null;
+    const matches = state.players.filter(p => p && (byId ? p.id : p.name) === current);
+    return matches.length === 1 && isId(matches[0].id) ? matches[0] : null;
+  }
+
   /**
    * 只讀伺服器 state：pending_choice 擁有者 ▸ 香港抗暴之戰免費遷移根據地（hk_base_relocation_player_id）
    * ▸ 選基地 ▸ 目前回合玩家。缺資料＝none（fail closed）。
@@ -185,11 +195,7 @@
       const pick = pending.find(id => localIds.includes(id)) || pending[0];
       if (pick) return describe('base_selection', players.find(p => p.id === pick));
     }
-    if (typeof state.current_player === 'string' && state.current_player) {
-      const matches = players.filter(p => p.name === state.current_player);
-      if (matches.length === 1) return describe('current_player', matches[0]);
-    }
-    return none;
+    return describe('current_player', currentPlayer(state));
   }
 
   /**
@@ -468,7 +474,7 @@
   }
 
   // ---------------------------------------------------------------- 行動代號（Joy-Con 玩家不必輸入文字）
-  // server /lobby 的 players 是加入順序（只 append，改名不移位）：第 1～4 席＝P1～P4。房間最多 4 位真人（AI 紅軍時 3 位），沒有 P5。
+  // server /lobby 的 players 是現有玩家的加入順序（改名不移位）：第 1～4 席＝P1～P4。房間最多 4 位真人（AI 紅軍時 3 位），沒有 P5。
   const CODENAMES = Object.freeze(['P1', 'P2', 'P3', 'P4']);
 
   function lobbyPlayerIds(lobby) {
@@ -679,7 +685,7 @@
   return {
     STORE_KEY, SESSION_KEY, MAX_SEATS, CODENAMES, seatCodename, nextSeatCodename, orphanSeatId, codenameRenames,
     isControllerId, normalizeStore, seatsFor, findSeat, firstSeat, restartCarryover, seatForController, addSeat, bindController, unbindController,
-    isHotSeatGame, normalizeSession, confirmSession, lockSession, authoritativeActor, decide, masked, aiPublicView, aiLineText,
+    isHotSeatGame, normalizeSession, confirmSession, lockSession, currentPlayer, authoritativeActor, decide, masked, aiPublicView, aiLineText,
     aiNextLocalSeat, aiAckControllers, aiAckConfirm,
     confirmVerdict, allowsInput, bindableControllers, bindingLost, handoffTitle, reasonText,
     seatControllerStatus, controllerDisplayNames, controllerNames, seatJoyStatus, controllerChoices, withLocalOwners, lobbySeats, decideLobby, sequentialLobby, lobbyInput, lobbyEntersSelection, lobbyListeners, listenerSwitchTarget, claimTarget, switchSession, lobbyPrompt,

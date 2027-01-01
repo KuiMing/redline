@@ -85,7 +85,7 @@ def overlaps(a, b, slack=0.5):
     return a["left"] < b["right"] - slack and b["left"] < a["right"] - slack and a["top"] < b["bottom"] - slack and b["top"] < a["bottom"] - slack
 
 
-def open_purchase(browser, app_url, faction_id="aomen"):
+def open_purchase(browser, app_url, faction_id="aomen", *, control_mode=None):
     for _ in range(6):
         ctx = browser.new_context(viewport={"width": 1280, "height": 720})
         ctx.add_init_script(MOCK_BRIDGE)
@@ -93,11 +93,17 @@ def open_purchase(browser, app_url, faction_id="aomen"):
         page.goto(app_url + "/?display=desktop")
         setup = requests.post(app_url + "/test/setup-remove-to-purchase", json={"faction_id": faction_id}, timeout=10).json()
         assert setup.get("game_id") and setup.get("player_id"), setup
-        page.evaluate(f"gameId = {json.dumps(setup['game_id'])}; playerId = {json.dumps(setup['player_id'])}; connect();")
+        page.evaluate("""setup => {
+          if (setup.control_mode) latestLobbyState = {control_mode: setup.control_mode};
+          gameId = setup.game_id;
+          playerId = setup.player_id;
+          connect();
+        }""", {**setup, "control_mode": control_mode})
         page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
         page.wait_for_function("window.RedlineController.getState().status === 'connected'")
-        time.sleep(0.8)
         if page.evaluate("window.lastGameState.pending_choice") is None:
+            # WebSocket 先寫入 lastGameState，render 載入卡牌與陣營資料後才顯示開局事件和手牌。
+            page.locator("#commandView.active #hand .card").first.wait_for()
             return page
         ctx.close()
     raise AssertionError("could not get a purchase-phase test game without an unrelated pending choice")
@@ -207,31 +213,21 @@ def test_lobby_keeps_controller_settings_panel(browser, app_url):
         ctx.close()
 
 
+def dismiss_opening_events(page):
+    """只關閉開局通知，讓指揮中心自己決定是否顯示 Joy-Con 說明。"""
+    page.wait_for_function("document.querySelector('#gameTabs .game-tab.active')?.dataset.view === 'command'")
+    for selector in ("#eventRevealCard", "#eraAchievementMinimizeBtn"):
+        control = page.locator(selector)
+        if control.is_visible():
+            control.click()
+            control.wait_for(state="hidden")
+
+
 def test_joycon_first_command_centre_opens_help_once(browser, app_url):
     """Joy-Con 牌局選完陣營後第一次進入指揮中心會自動顯示說明；同一玩家、同一局只顯示一次。"""
-    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-    ctx.add_init_script(MOCK_BRIDGE)
-    page = ctx.new_page()
+    page = open_purchase(browser, app_url, control_mode="joycon")
     try:
-        page.goto(app_url + "/?display=desktop")
-        setup = requests.post(app_url + "/test/setup-remove-to-purchase", json={"faction_id": "aomen"}, timeout=10).json()
-        assert setup.get("game_id") and setup.get("player_id"), setup
-        page.evaluate("""setup => {
-          latestLobbyState = {control_mode: 'joycon'};
-          gameId = setup.game_id;
-          playerId = setup.player_id;
-          connect();
-        }""", setup)
-        page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
-        page.wait_for_function("document.querySelector('#gameTabs .game-tab.active')?.dataset.view === 'command'")
-
-        # 隨機事件等既有視窗優先；測試只保留本功能的說明視窗。
-        page.evaluate("""() => {
-          for (const modal of document.querySelectorAll('.modal-overlay')) {
-            if (modal.id !== 'joyconHelpModal') modal.style.display = 'none';
-          }
-          scheduleJoyconFirstCommandHelp(window.lastGameState);
-        }""")
+        dismiss_opening_events(page)
         page.wait_for_selector("#joyconHelpModal", state="visible", timeout=5000)
         assert page.evaluate("document.getElementById('joyconHelpTitle').textContent.trim()") == "Joy-Con 說明"
         assert page.evaluate("document.body.classList.contains('joycon-help-open')") is True
@@ -249,24 +245,13 @@ def test_joycon_first_command_centre_opens_help_once(browser, app_url):
         time.sleep(0.8)
         assert not visible(page, "#joyconHelpModal"), "同一玩家、同一局重新繪製後不得再次自動顯示"
     finally:
-        ctx.close()
+        page.context.close()
 
 
 def test_computer_game_does_not_auto_open_joycon_help(browser, app_url):
-    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
-    ctx.add_init_script(MOCK_BRIDGE)
-    page = ctx.new_page()
+    page = open_purchase(browser, app_url, control_mode="computer")
     try:
-        page.goto(app_url + "/?display=desktop")
-        setup = requests.post(app_url + "/test/setup-remove-to-purchase", json={"faction_id": "aomen"}, timeout=10).json()
-        assert setup.get("game_id") and setup.get("player_id"), setup
-        page.evaluate("""setup => {
-          latestLobbyState = {control_mode: 'computer'};
-          gameId = setup.game_id;
-          playerId = setup.player_id;
-          connect();
-        }""", setup)
-        page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
+        dismiss_opening_events(page)
         time.sleep(0.8)
         assert not visible(page, "#joyconHelpModal")
         marker = page.evaluate("""() => localStorage.getItem(
@@ -274,7 +259,7 @@ def test_computer_game_does_not_auto_open_joycon_help(browser, app_url):
         )""")
         assert marker is None
     finally:
-        ctx.close()
+        page.context.close()
 
 
 def test_finished_joycon_game_does_not_poll_for_first_help(browser, app_url):

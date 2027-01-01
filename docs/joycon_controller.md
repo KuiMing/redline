@@ -27,6 +27,47 @@
 - **HUD（玩家可見名稱）**：設定面板「我的手把」、「選擇手把」選項、提示膠囊與客廳狀態列只顯示玩家名稱（`Core.controllerLabel`／`bindingBadge`，帶目前 roster）：`左 Joy-Con`／`右 Joy-Con`；同側有多支時依**目前 roster** 給本機顯示序號（依埠號、同埠再依完整 id 排序，與 roster 順序無關），例如 `右 Joy-Con 1`、`右 Joy-Con 2`。**不顯示** FTCW UDP 埠、`S2N1` 名稱（指紋）、endpoint 或 controller id；同側手把增減時序號可能改變。選項的 value、claim、記住的選擇與 bridge 協定仍用完整 id（身份與授權模型不變）。左手玩家另顯示實體鍵對照。客廳輪流大廳用同一規則（`hotseat_core.controllerDisplayNames`，node 測試比對兩者一致）。
 - **協定（bridge v2，同一個 `/ws`）**：頁面連上後送 `{"type":"hello","v":2}`；bridge 回 `roster`（`owned`、`controllers:[{id, side, name, endpoint, status, owner:'you'|'other'|null, sideSource}]`，變動時與每秒送一次），只送本分頁擁有那一支的 `{"type":"frame","v":2,controller,side,epoch,x,y,buttons:[b0,b1]}`。client 送 `claim {controller}`、`claim-default`、`release`，bridge 回 `claim-result {request, ok, controller, reason}`；格式不合 → `error bad-message`。瀏覽器端所有訊息都驗證 schema，id 與左右不符、非本分頁擁有的 frame 一律丟棄。**相容**：舊版頁面（不送 hello）0.3 秒後當舊版 client，只拿「唯一一支右 Joy-Con」並收原本的 `{x, y, buttons}`；新版頁面連到舊版 bridge 時，在收到 roster 前把無型別 frame 當唯一一支右 Joy-Con（`右 Joy-Con（舊版 bridge 相容）`）。Host／Origin 檢查不變，`/health` 也只接受 loopback Host。
 
+## 搭配本機 TypeScript 版（macOS）
+
+`pnpm dev` 只啟動遊戲。使用滑鼠或鍵盤時不需要 Bridge。要用 Joy-Con，請在同一台 Mac 上操作：
+
+1. 依 [README](../README.md#本機-typescript-版) 啟動遊戲。預設網址是 `http://127.0.0.1:8100/`，不開放區網連線。
+2. 開啟 Finally the Controller Works（FTCW）並連上 Joy-Con。安裝 uv 後，在另一個終端機從專案根目錄執行 `tools/joycon_bridge/run_mac.sh`。
+3. 在開始畫面或大廳按 🎮，啟用搖桿控制，確認 Bridge 位址是 `ws://127.0.0.1:8000/ws`。用 `PORT` 更改遊戲埠時，Bridge 位址不變。
+
+停止或重啟遊戲會清空房間。若切回使用 8000 的 Python 遊戲伺服器，先停止 Bridge，再以 `tools/joycon_bridge/run_mac.sh --port 8123` 重啟，並把頁面上的 Bridge 位址改為 `ws://127.0.0.1:8123/ws`。
+
+## 搭配本機 Worker（macOS）
+
+改用 `pnpm dev:worker` 和 `http://127.0.0.1:8787/`。Bridge 仍在 `ws://127.0.0.1:8000/ws`，不經過 Worker。Worker 本機預覽從同一個 SQLite 目錄重開可恢復對局。回到頁面後確認目前席位、遮罩與手把控制權。
+
+`pnpm test:e2e:worker` 使用模擬 Bridge，不能證明實體手把已通過測試。獲准測試 HTTPS staging 時，只用 `--allow-origin` 加入該站的完整來源，不使用萬用字元。若瀏覽器攔阻對本機 Bridge 的連線，記錄 macOS、瀏覽器、錯誤與結果，不要停用安全檢查。
+
+## 搭配公開 https 網站（macOS）
+
+以 `https://redline.narumitw.workers.dev/` 為例；其他部署換成自己的完整來源。Bridge 仍只在這台 Mac 的 `127.0.0.1`，不經過網站。
+
+1. 開啟 FTCW 並連上 Joy-Con；先停止其他使用 8000 的 Bridge。
+2. 在專案根目錄執行（只放行這一個來源，不接受萬用字元）：
+
+   ```bash
+   tools/joycon_bridge/run_mac.sh --allow-origin https://redline.narumitw.workers.dev
+   ```
+
+   用 Docker 時改為 `REDLINE_JOYCON_ALLOW_ORIGINS=https://redline.narumitw.workers.dev docker compose up --build -d`。
+3. 用最新版 Chrome 開網站，建立遊戲並選「Joy-Con」（或在 🎮 勾選「啟用搖桿控制」）。瀏覽器詢問是否存取這部裝置上的其他應用程式和服務時，按「允許」。
+4. 看到手把後照常以 `SL + SR` 配對。允許一次後，之後開啟網站會自動連線。
+
+連不上時，🎮 面板與配對畫面會顯示下一步和「重新連線」：
+
+| 狀態 | 原因 | 處理 |
+| --- | --- | --- |
+| 需要允許本機連線 | 尚未允許，或詢問被關掉 | 按「重新連線」，再按「允許」 |
+| 瀏覽器已封鎖本機連線 | 曾按「封鎖」 | 網址列左側圖示 → 「裝置上的應用程式」改為允許；頁面會自動重連 |
+| 無法連線 | Bridge 沒啟動、埠不同，或沒有列入這個來源 | 執行面板顯示的指令 |
+
+這是 Chromium 的本機網路存取檢查（Local Network Access，權限 `loopback-network`），不是 mixed content。被擋時頁面只看得到 close 1006，DevTools 顯示 `net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`。實測 Chromium 148、151 與 Chrome 159 會檢查 WebSocket，145 不會。公開 https 頁面沒有允許前，不會自動連線或重試，所以載入網站不會跳出詢問。http 本機／區網頁面的行為不變。不要用瀏覽器旗標停用檢查。
+
 ## 用 Docker Compose 啟動 Bridge（macOS）
 
 FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；container 內只有 Bridge，透過 UDP 連到 `host.docker.internal` 的 FTCW。
@@ -51,7 +92,7 @@ FTCW 與 Bluetooth 只能在 macOS host 上跑，**不在 container 內**；cont
 開始畫面／大廳右下角 🎮 → 勾選「啟用搖桿控制」（遊戲畫面中不顯示 🎮，也不能開啟這個設定／狀態面板）。設定（是否啟用、Bridge 位址）存在 `localStorage`（`redline.controller.v1`）。
 未啟用時不會建立任何連線、不會接管焦點；控制器未連線時 UI 正常。位址只接受 `ws(s)://127.0.0.1`、`localhost`、`[::1]`。
 
-連線狀態：未啟用／連線中／已連線／未選擇手把（bridge 已連線但這個分頁沒有手把）／訊號中斷（stale，bridge 回報這支手把 stale 或超過 1.5 秒沒收到 frame）／無法連線（自動以 1→8 秒退避重連，也可按「重新連線」）。
+連線狀態：未啟用／連線中／已連線／未選擇手把（bridge 已連線但這個分頁沒有手把）／訊號中斷（stale，bridge 回報這支手把 stale 或超過 1.5 秒沒收到 frame）／無法連線（自動以 1→8 秒退避重連，也可按「重新連線」）。公開 https 頁面另有「需要允許本機連線」與「瀏覽器已封鎖本機連線」，這兩種不自動重連（見「搭配公開 https 網站」）。
 
 ## 預設操作（桌面模式）
 
@@ -215,7 +256,7 @@ ZR 不再回區域層或回指揮中心：要回區域層用 B（非卡牌項目
 預設關閉；大廳勾選「客廳輪流（同一台多位玩家）」才啟用（`localStorage` `redline.hotseat.v1`）。未啟用、目前遊戲的本機席位少於兩個、或連線的不是本機席位時完全不介入，單席位桌面／客廳模式不變。
 
 - **席位**：同一瀏覽器、同一房間可保存多個席位，各自 `playerId`、`resumeToken` 與 Joy-Con 綁定。「新增本機玩家」以上方玩家名稱 `/join`（不帶舊 token，一定是新席位）；同一 `player_id` 只更新 token，不覆寫其他席位；新增後**不自動切換**，留在目前席位。本機玩家名稱不可重複。
-- **行動代號（P1～P4，Joy-Con 玩家不必打字）**：本機席位的系統預設代號依 **server `/lobby` 的 players 順序**（加入順序；只 append、改名不移位）＝P1、P2、P3、P4，與目前顯示哪一席、本機清單順序、切換席位或重新整理無關（`Core.seatCodename`／`codenameRenames`）。房間最多 4 位真人（AI 紅軍時 3 位），所以不會有 P5；已滿時「新增本機玩家」顯示「作戰室已滿」且不送出。
+- **行動代號（P1～P4，Joy-Con 玩家不必打字）**：本機席位的系統預設代號依 **server `/lobby` 的 players 順序**（依現有玩家的加入順序，改名不移位；Cloudflare 電腦房釋出席位後，後面的席次會前移）＝P1、P2、P3、P4，與目前顯示哪一席、本機清單順序、切換席位或重新整理無關（`Core.seatCodename`／`codenameRenames`）。房間最多 4 位真人（AI 紅軍時 3 位），所以不會有 P5；已滿時「新增本機玩家」顯示「作戰室已滿」且不送出。
   - **系統預設 vs 自訂**：「你的行動代號」欄的 HTML 預設值是 `host`；建立／進入作戰室**送出當下**，欄位仍是預設值（或空白）且使用者從未在欄位輸入過，才記為系統預設（`redline.sessions.v1` 的 `name_auto`，隨席位存成 `auto_name`）。使用者輸入過的名稱（即使字面也是 `host`）一律是自訂，永不被覆寫。建房後才勾選客廳輪流時，以建房送出時的紀錄判斷。
   - **新增本機玩家**：沒有在欄位輸入新名稱時，用它將加入的 server lobby 位置的代號（`Core.nextSeatCodename`）；輸入了就用輸入的名稱（自訂）。
   - **寫回伺服器**：客廳輪流啟用、本機至少兩席、尚未開局時，系統預設代號的本機席位若與 server lobby 名稱不同，以既有 `/join`（該席 `player_id`＋它自己的 `resume_token`）改名，寫進伺服器權威 lobby（開局時玩家名稱取自這裡）；成功後才更新本機席位與畫面，失敗 3 秒後再試。只有一席、未啟用客廳輪流、已開局時不改名（單席位與一般流程不變）。
@@ -227,10 +268,11 @@ ZR 不再回區域層或回指揮中心：要回區域層用 B（非卡牌項目
   - **監聽連線**（`hotseat_ui.js`）：其他每個已綁定、在 server lobby 內的本機席位各開一條 bridge 連線，送 `hello` 後只 claim 該席的精確 controller id（別的連線正擁有、沒有訊號或不在清單時等待，不搶）。frame 沿用 controller_core 的 `classifyBridgeMessage`／`acceptControllerFrame`／`stepControllerInput`（重連與換手把第一筆只當 baseline），只看 reducer 產生的 A，其他鍵一律丟棄、不路由；
   - 未綁定的 Joy-Con 沒有監聽連線。大廳期間 controller_ui 的單手把自動 claim 暫停，不會搶走綁定流程；開局（或切換席位重新載入）時所有監聽連線關閉。
   - 主連線看到本分頁監聽連線擁有的手把是 `owner:'other'`；大廳列顯示時視為本分頁的（`withLocalOwners`），顯示綠燈，不誤報「其他分頁使用中」。
-- **大廳按 A**：任何本機席位、任何時候（不論輪次、是否已選陣營或準備）用**自己已綁定**的 Joy-Con 按 A，都會切到自己的席位：記下 `{active: 該席, unlocked: false}` 後整頁重新載入，`/resume` 以該席自己的 `playerId`／`resumeToken` 重新授權（不只切 DOM 或 playerId）；該席未選陣營時自動開啟它自己的「選擇陣營與根據地」，已選則顯示它的大廳狀態。目前席位自己的 Joy-Con 按 A 不切換；它尚未選陣營且視窗沒開時，A 點既有「選擇陣營與根據地」按鈕，之後方向鍵與 A／B 走既有 modal focus routing，選擇送出時一律是目前席位的 `player_id`。
+- **Joy-Con 逐棒選擇**：配對完成後，由第一個尚未選好陣營或尚未準備的席位操作，不能自行換席。選臺灣後還要選綠線或藍線。非紅軍無法選北京。若選定的城鎮被占用，按 B 返回改選，確認後再準備。全部準備後交回 P1 啟動。
+- **非逐棒大廳按 A**：任何本機席位、任何時候（不論輪次、是否已選陣營或準備）用**自己已綁定**的 Joy-Con 按 A，都會切到自己的席位：記下 `{active: 該席, unlocked: false}` 後整頁重新載入，`/resume` 以該席自己的 `playerId`／`resumeToken` 重新授權（不只切 DOM 或 playerId）；該席未選陣營時自動開啟它自己的「選擇陣營與根據地」，已選則顯示它的大廳狀態。目前席位自己的 Joy-Con 按 A 不切換；它尚未選陣營且視窗沒開時，A 點既有「選擇陣營與根據地」按鈕，之後方向鍵與 A／B 走既有 modal focus routing，選擇送出時一律是目前席位的 `player_id`。
 - **不得代替其他席位**：其他席位的 Joy-Con 除了 A（切到它自己的席位）以外的輸入，都不會操作目前席位（不移焦點、不開視窗、不送出選擇）。未綁定任何本機席位的 Joy-Con（即使被手動選到主連線）一律攔下並顯示「這支 Joy-Con 尚未綁定任何本機席位」，不能切換。目前席位未綁定時（`lobby-bind`），主連線不 claim，任何 Joy-Con 都不能代替它操作，但其他已綁定席位仍可按自己的 A 進入自己的席位。沒有可信大廳狀態時 fail closed（不 claim、不監聽、不切換）。
 - 滑鼠「切換」走同一條重新載入路徑。大廳切換**不解鎖遊戲**：開局後第一位行動者仍要交接確認。
-- **三個身份分開**：displayed viewer（主頁 WebSocket 以哪一席的 token 連線）、controller owner（bridge 判定本分頁擁有的 Joy-Con 及其綁定席位）、authoritative actor（只讀伺服器 state，優先序：`pending_choice.player_id` → `hk_base_relocation_player_id`（須同時 `hk_free_base_relocation`）→ 選基地的 `pending_base_choices` → `current_player`）。交接只由 actor 驅動，不讀 DOM。除錯：`RedlineHotSeat.getState()`。
+- **三個身份分開**：displayed viewer（主頁 WebSocket 以哪一席的 token 連線）、controller owner（bridge 判定本分頁擁有的 Joy-Con 及其綁定席位）、authoritative actor（只讀伺服器 state，優先序：`pending_choice.player_id` → `hk_base_relocation_player_id`（須同時 `hk_free_base_relocation`）→ 選基地的 `pending_base_choices` → `current_player_id`）。`current_player` 是顯示名稱。僅當舊訊息沒有 ID，且同名玩家只有一人時，才用名稱交接。交接只由 actor 驅動，不讀 DOM。除錯：`RedlineHotSeat.getState()`。
 - **香港抗暴之戰免費遷移根據地**：窗口開啟時伺服器凍結換人（`current_player` 仍是整輪最後一席），state 以 `hk_base_relocation_player_id` 明確給出要決定的香港玩家（只有 `hk_free_base_relocation` 開啟且唯一找到香港玩家時才有值，否則 `null`；公開資料，每個檢視者相同）。香港席位照一般交接遮罩、以其綁定 Joy-Con 按 A 確認，再以香港 `resumeToken` 重新載入。前端不以陣營猜：旗標關閉時忽略殘留 id；旗標開啟但 id 缺少或不在玩家清單時 fail closed（等待遮罩）。香港不是本機席位時顯示等待遮罩。棄牌等 `pending_choice` 未解決前仍交給該選擇的擁有者；香港「遷移／留在」後窗口關閉，依新 state 交給下一位。
 - **交接遮罩**：actor 換人時（含非本回合玩家的 pending choice、選擇解決後交回），在 render 前先以不透明全螢幕遮罩蓋住舞台，舞台與其他頂層節點 `inert`、鍵盤與所有 Joy-Con 輸入都不穿透，顯示「請交給〈玩家／陣營〉」。遮罩沒有關閉鈕。actor 不是本機席位（遠端玩家、AI 紅軍）或沒有權威狀態時顯示「等待〈玩家〉行動」，也不顯示任何席位畫面。遮罩一出現就鎖住：即使權威回到同一席位也要重新確認。
 - **AI 紅軍公開行動視窗**：權威 actor 是 AI 紅軍（`state.ai_red_army.player_id`、陣營 `red_army`、`state.current_player` 仍是紅軍）時仍是「等待」遮罩，但遮罩內改顯示置中的「AI 紅軍行動中」公開視窗（`Core.aiPublicView`，1280×720 設計單位、隨 `--stage-scale` 等比縮放）：最新一步在最上面，列出該步 log（卡牌、購買、移動、組織、事件）與資金／宣傳變化。資料來自伺服器 `state.ai_red_army.public_report`（`red_army_ai_runtime` 寫入，每步最多 12 行、保留最近 40 步，換回合重新開始）；英文句型轉成繁體中文，仍含英文者不顯示。視窗開著時 `renderPeerActionNotice` 只消耗 log、不再顯示「玩家動態」。**結束回合的等待確認由伺服器負責**：前端在客廳輪流遊戲連線後送一次 `ai_public_hold`；AI 紅軍要結束回合時伺服器先停在 `current_player`＝紅軍並廣播 `ai_red_army.awaiting_ack`（視窗標題變「回合結束」、出現「知道了」），「知道了」或 A（`ack_ai_red_army`，不受輪到誰限制）或逾時 10 秒（`AI_ACK_TIMEOUT_SECONDS`）後才送出結束回合、換到下一位並進入交接。視窗期間所有 Joy-Con 輸入都不穿透。未送 `ai_public_hold` 的遊戲（一般多人、單席位）不等待。
@@ -284,6 +326,10 @@ ZR 不再回區域層或回指揮中心：要回區域層用 B（非卡牌項目
 
 ## 測試
 
+**本機 TypeScript 版**：依 [README](../README.md#本機-typescript-版) 安裝 Chromium 後執行 `pnpm test:e2e -t "mock Bridge"`。Playwright 以 mock Bridge 驗證兩支手把配對、同機換席與手牌遮罩，不連接實體手把，也不必啟動 Bridge 或 FTCW。
+
+**原有控制器與 Python 版測試**：
+
 ```bash
 node --test scripts/tests/js/controller_core.test.js scripts/tests/js/living_room_core.test.js scripts/tests/js/controller_dual.test.js scripts/tests/js/controller_map_adapter.test.js   # 或透過 pytest 包裝
 uv run python -m pytest scripts/tests/test_controller_core_js.py scripts/tests/test_living_room_core_js.py scripts/tests/test_joycon_bridge.py scripts/tests/test_joycon_dual_bridge.py scripts/tests/test_sl_global_focus_browser.py scripts/tests/test_propagandist_joycon_browser.py scripts/tests/test_aid_x_discard_joycon_browser.py scripts/tests/test_thinker_sl_focus_joycon_browser.py scripts/tests/test_hand_over_five_joycon_browser.py
@@ -292,6 +338,8 @@ uv run python scripts/validate/validate_living_room_controller.py   # （客廳�
 ```
 
 E2E 以 mock WebSocket 取代 bridge 並注入 frame，驗證真實頁面的焦點、A click、B cancel、modal 優先權、斷線重連不誤觸、stale、地圖目標焦點與 fail-closed。注入的按鍵位元取自下方「限制」的實機證據，但 **mock E2E 本身不是實機證據，也不能取代 Mac 實機 Joy-Con 驗證**（見 `TODO.md`）。
+公開 https 頁面的 regression：`scripts/tests/test_joycon_public_https_browser.py`（Playwright／Chromium 的實際本機網路存取檢查；真的 bridge app、fixture 手把）：載入頁面不嘗試連線、詢問被關掉後不自動重試、允許後不必重新整理即連線並完成配對、封鎖與來源未列入時顯示對應的下一步。
+
 SL 全域地圖聚焦的 regression（不啟動伺服器）：
 - `scripts/tests/js/controller_map_adapter.test.js`（node:test，以 vm 載入真實 iframe adapter、真實 `townDisplayLatLng` 與 `data/map.json`，Leaflet 換成可驗證的假地圖）：沒有 pending choice 時 snapshot 仍帶全部 canonical 城鎮；`focusTown` 精確置中（含黑河／海蘭泡／臥龍的依層級偏移）、固定層級 9（maxZoom 10 仍是 9）、不超過 maxZoom；不點按鈕、不觸發 marker click、不改遊戲狀態；未知城鎮、容器隱藏、缺座標、缺 `req`、非 parent 來源、min／max 無法滿足一律 fail closed；pending target 路徑（`focus`／`activate`／`act` 只接受合法目標）不變。
 - `scripts/tests/test_sl_global_focus_browser.py`（Playwright／Chromium；以 `page.route` 在合成 origin 提供最小 parent 頁與地圖 iframe，載入真實的 controller 腳本；mock bridge）：桌面模式從指揮中心開啟、兩層選單、置中放大、只看的瀏覽焦點上 A 不作用、合法目標城鎮綁到既有目標焦點且 Y 仍走既有建立流程、新的 pending choice 讓瀏覽焦點交回地圖目標、Leaflet maxZoom 低於 9 時取最大整數層級、iframe `ok:false` fail closed、戰略地圖從未載入時先切過去並在載入後自動開啟。
@@ -319,7 +367,7 @@ ZR 縮放循環的 E2E（兩種模式）驗證：
 
 ## 限制
 
-- https 頁面可能擋 `ws://127.0.0.1`（mixed content），詳見 bridge README；目前只完整支援 http dev／區網頁面。
+- 公開 https 頁面需要瀏覽器允許本機連線（見「搭配公開 https 網站」）。只實測 Chromium；其他瀏覽器可能不允許 https 頁面連 `ws://127.0.0.1`，連不上時請改用 Chrome。尚未以實體 Joy-Con 或實際按下瀏覽器的「允許」驗證。
 - **按鍵位元的實機證據**（與上方 mock E2E 分開）：使用者提供的完整實體 BUTTON AREA 紀錄（`[b0 b1]`，2026-10-11 交付）明確確認：
   neutral＝`00 00`、A＝`08 00`（b0 `0x08`）、B＝`04 00`（b0 `0x04`）、X＝`02 00`（b0 `0x02`）、Y＝`01 00`（b0 `0x01`）、
   **SL＝`20 00`（b0 `0x20`）**、SR＝`10 00`、R＝`40 00`、ZR＝`80 00`、`+`＝`00 02`、STICK＝`00 04`、HOME＝`00 10`、Capture＝`00 40`。

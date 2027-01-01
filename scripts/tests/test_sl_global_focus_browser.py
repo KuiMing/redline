@@ -116,7 +116,10 @@ const L = {
 };
 const container = document.getElementById('map');
 const handlers = {};
+const panes = {};
 const map = {
+  getPane: name => panes[name],
+  createPane(name) { return panes[name] = { style: {} }; },
   _loaded: true, center: latLng(30, 110), zoom: 4, minZoom: 0, maxZoom: Infinity, setViews: 0, pans: 0,
   size: point(container.clientWidth, container.clientHeight),
   on(names, fn) { for (const n of names.split(' ')) (handlers[n] = handlers[n] || []).push(fn); return map; },
@@ -160,7 +163,6 @@ let selectedTown = null;
 let selectedMoveTargets = [];
 let pendingMoveTarget = null;
 const currentMarkers = new Map(towns.map(t => [t.name, { fire() { window.__markerClicks.push(t.name); if (supportChoiceHighlight) selectedTown = t.name; } }]));
-function currentPlayerName() { return 'B'; }
 function canActFromTown() { return false; }
 function sharedDissolveTargetForTown() { return null; }
 function markerRadius() { return 8; }
@@ -190,6 +192,7 @@ window.__setChoice = (names) => {
 };
 </script>
 <script src="/static/controller_core.js"></script>
+<script src="/static/hotseat_core.js"></script>
 <script src="/static/controller_map_adapter.js"></script>
 </body></html>"""
 

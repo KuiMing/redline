@@ -10,8 +10,8 @@ def test_shared_faction_result_modal_closes_when_current_player_changes():
 
     assert "let activeSharedFactionActionResult = null;" in source
     assert "function closeSharedFactionActionResultOnTurnHandoff(state)" in source
-    assert "active.currentPlayer !== (state.current_player || '')" in source
+    assert "active.currentPlayer !== turnPlayerId(state)" in source
     assert "title?.textContent === active.title" in source
     assert "closeUnavailableActionModal();" in source
     assert "closeSharedFactionActionResultOnTurnHandoff(state);" in source
-    assert "currentPlayer: state.current_player || ''" in source
+    assert "currentPlayer: turnPlayerId(state)" in source

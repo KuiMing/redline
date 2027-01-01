@@ -34,7 +34,7 @@ from test_game_menu_button_browser import LEFT_ID, MOCK_BRIDGE_LEFT
 from test_propagandist_joycon_browser import (  # noqa: F401  (app_url／browser 是 pytest fixture)
     MOCK_BRIDGE, app_url, browser, dismiss_modals, hint, me, pad, pending, settle, wait_until,
 )
-from test_thinker_sl_focus_joycon_browser import SEND_SPY
+from test_thinker_sl_focus_joycon_browser import SEND_SPY, open_fixture_page
 
 KEYS = {"A": (0, 0x08), "B": (0, 0x04), "X": (0, 0x02), "Y": (0, 0x01), "SL": (0, 0x20), "SR": (0, 0x10), "R": (0, 0x40),
         "ZR": (0, 0x80), "PLUS": (1, 0x02), "CAPTURE": (1, 0x40), "STICK": (1, 0x04)}
@@ -158,14 +158,9 @@ def open_game(browser, app_url, bridge=MOCK_BRIDGE):
             route.fulfill(status=200, content_type="text/html", body=NEW_GAME_STUB)
 
         ctx.route("**/new-game", intercept)
-        page = ctx.new_page()
-        page.goto(app_url + "/?display=desktop")
-        setup = requests.post(app_url + "/test/setup-remove-to-purchase", json={"faction_id": "aomen"}, timeout=10).json()
+        setup = requests.post(app_url + "/test/setup-remove-to-purchase", json={"faction_id": "aomen", "base": "澳門"}, timeout=10).json()
         assert setup.get("game_id") and setup.get("player_id"), setup
-        page.evaluate(f"gameId = {json.dumps(setup['game_id'])}; playerId = {json.dumps(setup['player_id'])}; connect();")
-        page.wait_for_function("window.lastGameState && (window.lastGameState.players || []).length > 0")
-        page.wait_for_function("window.RedlineController.getState().status === 'connected'")
-        time.sleep(0.8)
+        page = open_fixture_page(ctx, app_url, "desktop", setup)
         if pending(page) is None:
             return page, hits
         ctx.close()

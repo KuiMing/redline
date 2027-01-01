@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [2.2.0] - 2027-01-01
+
+### Added
+
+- 新增共用 TypeScript 遊戲引擎的 Node.js 本機伺服器與 Cloudflare Workers 版本。保留 Python 伺服器。
+- Workers 版使用 Durable Objects 保存房間，支援公開招募、即時房間列表與斷線後返回原席。
+
+### Fixed
+
+- 強制棄牌時，只有選牌本人收到候選手牌。暫時交出和交回操作權時，不再自動重播同一張事件卡。
+- 「情報網」沒有可瓦解的對手組織時，顯示提示並保留效果選擇，不再當作瓦解成功。
+- 修正延遲的加入回應把玩家帶回已離開的房間，以及固定起始城鎮的訪客回房時被要求重選的問題。
+
+- 公開 https 網站（例如 Cloudflare Worker）可連本機 Joy-Con Bridge：新版 Chromium 要玩家先允許存取這部裝置，原本頁面一載入就連線，會無故跳出詢問，被關掉或封鎖後只顯示籠統的 mixed content 提示。現在只在玩家選 Joy-Con、啟用搖桿或按「重新連線」時詢問，允許後自動連線，並依實際狀態顯示下一步（允許、解除封鎖，或帶這個網站來源的 Bridge 啟動指令）。Bridge 仍只綁 127.0.0.1，來源仍需以 `--allow-origin` 逐一列出。http 本機與區網頁面不變。見 `docs/joycon_controller.md`「搭配公開 https 網站」。
+
 ## [2.1.0] - 2026-12-25
 
 ### Added
@@ -274,7 +289,8 @@
 - 修正陣營選擇、根據地按鈕高度、面板尺寸、HUD 排列與小型 viewport 裁切。
 - 修正抽牌資訊外洩，避免其他玩家看到不應公開的卡牌名稱。
 
-[Unreleased]: https://github.com/KuiMing/redline/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/KuiMing/redline/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/KuiMing/redline/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/KuiMing/redline/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/KuiMing/redline/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/KuiMing/redline/compare/v1.4.0...v1.5.0

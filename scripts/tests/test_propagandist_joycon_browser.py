@@ -99,8 +99,9 @@ def app_url():
     proc.wait(timeout=10)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def browser():
+    """每個案例使用獨立的 Chromium 程序，避免重用時首頁 WebGL 初始化阻塞下一個 context 的 page.goto()。"""
     with playwright_sync.sync_playwright() as p:
         try:
             b = p.chromium.launch(headless=True)

@@ -34,6 +34,8 @@ CANCELLABLE_CHOICE_KEYS = frozenset({
 
 # 情報網 A 的內鬥放置對象（多選：1 至 3 位其他玩家）。以 target_player_ids（或 indices）一次送出。
 INTEL_NETWORK_RECIPIENT_CHOICE_KEY = 'intel_network_internal_conflict_targets'
+# 情報網 B 沒有合法瓦解目標時的拒絕訊息（choose_one 原封不動保留，可改選 A）。
+INTEL_NETWORK_NO_DISSOLVE_TARGET_ERROR = '目前沒有可瓦解的對手組織。'
 
 # `context['effect_type']` values that represent a *player-initiated* dissolve-organization
 # target pick (as opposed to a build/discard interaction that happens to share the same
@@ -165,7 +167,7 @@ class CardPlayMixin:
         # `_resolve_support_interaction_result`'s dissolve/atomic-multi-target commits,
         # `_resolve_target_choice`'s intel_network_dissolve_target commit,
         # `_resolve_support_flow_choice`'s "effect fizzled" branch, and the `choose_one`
-        # option-A/C-or-no-legal-target branch). This is deliberately NOT inferred by searching
+        # nothing-further-pending branch). This is deliberately NOT inferred by searching
         # for whether the marker is still reachable from `self.pending_choice` (or any nested
         # `flow_context`): a flow's paused continuation can legitimately live in several other
         # places instead -- `self._queued_card_build_choices`, `self._deferred_build_choice`, or
@@ -1213,12 +1215,22 @@ class CardPlayMixin:
             selected = options[index]
             context = dict(choice.get('context') or {})
             context['choice_index'] = index
+            source_name = context.get('card_name') or choice.get('source_name')
+            intel_dissolve_targets = None
+            if source_name == '情報網' and any(
+                isinstance(nested, dict) and nested.get('type') == 'dissolve'
+                for nested in selected.get('effect', [])
+            ):
+                # 情報網 B 沒有合法瓦解目標：在動到任何狀態之前拒絕，保留同一個 choose_one
+                # （同一 choice_id），讓玩家改選 A；不寫 log、不結算延後的打出觸發。
+                intel_dissolve_targets = self._intel_network_dissolve_targets(player, context)
+                if not intel_dissolve_targets:
+                    return {'error': INTEL_NETWORK_NO_DISSOLVE_TARGET_ERROR}
             self.pending_choice = None
             result = None
             pending_target_result = None
             for nested in selected.get('effect', []):
                 nested_type = nested.get('type') if isinstance(nested, dict) else None
-                source_name = context.get('card_name') or choice.get('source_name')
                 if nested_type == 'add_internal_conflict' and source_name == '情報網':
                     # 情報網 A：「在至多3位玩家棄牌堆各放入1張內鬥」——由打出者明確挑選 1 至 3 位
                     # 其他玩家（比照離間的 1～3 位慣例），不再自動放給所有其他玩家。與 B 分支的
@@ -1243,38 +1255,28 @@ class CardPlayMixin:
                         continue
                 if nested_type == 'dissolve' and source_name == '情報網':
                     range_limit = int(context.get('range_limit', 1) or 1)
-                    target_region = context.get('target_region')
-                    targets = self._interactive_support_dissolve_targets(
+                    pending_target_result = self._set_pending_target_choice(
                         player,
-                        require_self_sacrifice=False,
-                        max_steps=range_limit,
-                        target_players=self._target_players_for_interaction(player, context.get('target_player_id')),
-                        target_region=target_region,
-                        include_shared_source=True,
+                        'intel_network_dissolve_target',
+                        intel_dissolve_targets,
+                        f'情報網：選擇 1 個要瓦解的 {range_limit} 格內敵方組織。',
+                        source_name='情報網',
+                        context=context,
+                        **self._dissolve_cancel_kwargs(context),
                     )
-                    if targets:
-                        pending_target_result = self._set_pending_target_choice(
-                            player,
-                            'intel_network_dissolve_target',
-                            targets,
-                            f'情報網：選擇 1 個要瓦解的 {range_limit} 格內敵方組織。',
-                            source_name='情報網',
-                            context=context,
-                            **self._dissolve_cancel_kwargs(context),
-                        )
-                        result = pending_target_result
-                        continue
+                    result = pending_target_result
+                    continue
                 nested_result = self.effect_engine.execute(nested, player, self, context=context)
                 if isinstance(nested_result, dict) and nested_result.get('pending_choice'):
                     result = nested_result
             self.log(f"{player.name} resolved choose_one option {index}")
             still_pending = isinstance(result, dict) and result.get('pending_choice')
             if not still_pending:
-                # Option A/C (or B with no legal target at all): nothing further is pending, so
-                # this choose_one resolve IS the flow's final step -- mirrors every other
-                # dissolve-flow commit point (see _settle_deferred_card_play_triggers). Option B
-                # with a legal target opened its own nested intel_network_dissolve_target choice
-                # instead (still_pending True), whose OWN eventual commit tags itself.
+                # Nothing further is pending, so this choose_one resolve IS the flow's final step
+                # -- mirrors every other dissolve-flow commit point (see
+                # _settle_deferred_card_play_triggers). 情報網 A/B normally open their own nested
+                # choice instead (still_pending True), whose OWN eventual commit tags itself; B
+                # with no legal target was already rejected above without touching any state.
                 choice['is_final_confirmation'] = True
             return {
                 'success': True,
@@ -1462,6 +1464,16 @@ class CardPlayMixin:
             'selected': selected,
             'choice_key': choice_key,
         }
+
+    def _intel_network_dissolve_targets(self, player, context):
+        return self._interactive_support_dissolve_targets(
+            player,
+            require_self_sacrifice=False,
+            max_steps=int(context.get('range_limit', 1) or 1),
+            target_players=self._target_players_for_interaction(player, context.get('target_player_id')),
+            target_region=context.get('target_region'),
+            include_shared_source=True,
+        )
 
     def _intel_network_recipient_targets(self, player):
         return [

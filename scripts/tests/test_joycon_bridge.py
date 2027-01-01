@@ -145,6 +145,13 @@ def test_host_allowed(host, ok):
     ("http://192.168.1.5:8100", (), False),
     ("http://192.168.1.5:8100", ("http://192.168.1.5:8100/",), True),
     ("https://evil.example", (), False),
+    # 公開 https 站：預設拒絕，只放行明確列出的完整來源（沒有萬用字元、子網域、其他 scheme／埠）。
+    ("https://redline.narumitw.workers.dev", (), False),
+    ("https://redline.narumitw.workers.dev", ("https://redline.narumitw.workers.dev",), True),
+    ("https://x.redline.narumitw.workers.dev", ("https://redline.narumitw.workers.dev",), False),
+    ("http://redline.narumitw.workers.dev", ("https://redline.narumitw.workers.dev",), False),
+    ("https://redline.narumitw.workers.dev:8443", ("https://redline.narumitw.workers.dev",), False),
+    ("https://redline.narumitw.workers.dev", ("*", "https://*.workers.dev"), False),
     ("null", (), False),
     ("file://x", (), False),
 ])

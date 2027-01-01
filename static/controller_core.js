@@ -1065,9 +1065,31 @@
     return { enabled: !!(raw && raw.enabled === true), url: url || DEFAULT_BRIDGE_URL };
   }
 
-  /** https 頁面連 ws:// 會被部分瀏覽器擋（mixed content）；只回傳風險提示，不假裝已解決。 */
-  function mixedContentRisk(pageProtocol, bridgeUrl) {
-    return pageProtocol === 'https:' && /^ws:/i.test(bridgeUrl || '');
+  // ---------------------------------------------------------------- 公開 https 頁面 → 本機 bridge
+  // Chromium 的本機網路存取檢查（Local Network Access）：公開網站連 loopback 前，玩家要在瀏覽器的詢問中按「允許」。
+  // 沒有允許時頁面只看得到 close 1006（DevTools：net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS），和 bridge 沒啟動
+  // 分不出來，所以依權限狀態判斷。access：'granted'｜'prompt'｜'denied'；null＝不需要，或瀏覽器沒有這項權限／沒有執行檢查。
+  const LOOPBACK_PERMISSIONS = Object.freeze(['loopback-network', 'local-network-access']); // 目前名稱、較舊的名稱
+
+  function isPublicPage(location) { return location.protocol === 'https:' && !LOCAL_HOSTS.has(location.hostname); }
+
+  /** 沒有玩家操作時能不能連：會跳出詢問（prompt）或已封鎖（denied）時不自動連，也不重試。 */
+  function autoConnectAllowed(access) { return access === null || access === 'granted'; }
+
+  function connectFailureStatus(access) {
+    return access === 'prompt' ? 'permission' : access === 'denied' ? 'blocked' : 'error';
+  }
+
+  /** 公開頁面連不上時的下一步（一次只給一個）；本機／區網 http 頁面與已連線時為 null。 */
+  function bridgeNote({ publicPage, status, access, origin, url }) {
+    if (!publicPage) return null;
+    if (status === 'connecting' && access === 'prompt') return '瀏覽器詢問是否存取這部裝置上的其他應用程式和服務時，請按「允許」。';
+    if (status === 'permission') return '需要你允許本站連到這部裝置：按「重新連線」，再於瀏覽器的詢問按「允許」。';
+    if (status === 'blocked') return '瀏覽器已封鎖本站連到這部裝置：按網址列左側圖示，把「裝置上的應用程式」改為允許，再按「重新連線」。';
+    if (status !== 'error') return null;
+    const port = new URL(url).port || '80';
+    const command = `tools/joycon_bridge/run_mac.sh${port === '8000' ? '' : ` --port ${port}`} --allow-origin ${origin}`;
+    return `連不上 Bridge：在這台 Mac 執行 ${command}，再按「重新連線」。${access === null ? '仍失敗請改用最新版 Chrome。' : ''}`;
   }
 
   function reconnectDelayMs(attempt) {
@@ -1085,7 +1107,8 @@
     createMenuGate, stepMenuGate, menuGateAllows, gameMenuCommand, GAME_MENU_ROWS, gameMenuMove,
     resolveModalScope, isDirectionalExcluded, isFocusableCandidate, buildFocusSet, pickInitial, pickDirectional, cycleIndex,
     isTrustedMessage, sanitizeMapSnapshot, sanitizeMapCommand, sanitizeMapResult, buildMapSnapshotModel,
-    validateBridgeUrl, normalizeSettings, mixedContentRisk, reconnectDelayMs,
+    validateBridgeUrl, normalizeSettings, reconnectDelayMs,
+    LOOPBACK_PERMISSIONS, isPublicPage, autoConnectAllowed, connectFailureStatus, bridgeNote,
     BRIDGE_PROTOCOL_VERSION, LEGACY_CONTROLLER_ID, isControllerId, sanitizeRoster, sanitizeClaimResult, classifyBridgeMessage,
     acceptControllerFrame, frameInputKey, stepControllerInput, normalizeClaimPref, autoClaimDecision, startNavCandidate, startNavDecision, bridgeHello,
     controllerDisplayNames, controllerDisplayName, controllerLabel, bindingBadge, sideKeyLegend, claimReasonText, lostReasonText,

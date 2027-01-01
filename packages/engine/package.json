@@ -1,0 +1,5 @@
+{
+  "name": "@redline/engine",
+  "private": true,
+  "type": "module"
+}

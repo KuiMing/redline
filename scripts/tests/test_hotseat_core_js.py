@@ -135,25 +135,11 @@ def test_lobby_row_packs_status_light_and_binding_select_contiguously():
     assert "hs-seat-line" in row
     packed = row.split("line.append(", 1)[1].split(");", 1)[0]
     assert packed.index("meta") < packed.index("joyStatusEl(") < packed.index("bindSelect(")
-    assert ".hs-seat-info { flex: 1" not in ui
-    assert ".hotseat-lobby .hs-seat-line {" in ui
-    # 已綁定那一支（選中的選項）不附加狀態註記（狀態只看色燈＋aria／title）；其他選項的不可選原因與停用規則不變。
-    # 綁定下拉固定為容得下安全名稱（最長「右 Joy-Con 4」）與「— 未綁定 —」＋原生箭頭的緊湊寬度（瀏覽器幾何由 E2E 驗證）；
-    # 不再依最長選項（例如「・已綁給〈…〉」）自動撐寬到 130px。
-    rule = ui.split(".hotseat-lobby .hs-bind-select {", 1)[1].split("}", 1)[0]
-    assert re.search(r"(^|;)\s*width:\s*[\d.]+em\b", rule), rule
-    assert "130px" not in rule
-    assert "width: 9.25em" in rule and "font-size: 12px" in rule, rule
-    # 靠右對齊：安全名稱＋燈 → 下拉 → 切換 是一個緊湊群組，以 margin-left:auto 推到列的右緣（空白只在陣營／準備與群組之間）。
-    joy = ui.split(".hotseat-lobby .hs-joy {", 1)[1].split("}", 1)[0]
-    assert "margin-left: auto" in joy, joy
-    # 安全名稱＋燈 是固定寬度欄（em，靠左起排）：每列名稱的左緣對齊（「左 Joy-Con」與「右 Joy-Con 1」不再錯開）；
-    # 不靠 flex:1，也不裁切（容得下最長名稱＋燈的幾何由 E2E 驗證）。
-    assert re.search(r"(^|;)\s*width:\s*[\d.]+em\b", joy), joy
-    assert "justify-content: flex-start" in joy, joy
-    assert "flex: 1" not in joy and "overflow: hidden" not in joy, joy
-    # 目前席位沒有「切換」：放同尺寸、不可見、不可聚焦、對輔助技術隱藏的佔位，讓每列下拉的右緣對齊。
-    assert ".hotseat-lobby .hs-switch-slot { visibility: hidden; }" in ui
+    # The active sequential lobby uses only the roster; no other panel can switch seats.
+    html = (_ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert html.count('id="lobbyRoster"') == 1
+    for element in ("hotseatLobby", "hotseatSeatList", "hotseatAddSeatBtn"):
+        assert f'id="{element}"' not in html
     slot = row.split("if (row.connected)", 1)[1].split("}", 1)[0]
     for needed in ("hs-switch-slot", "sw.disabled = true", "sw.tabIndex = -1", "'aria-hidden', 'true'"):
         assert needed in slot, needed
@@ -175,8 +161,14 @@ def test_codename_default_is_distinguished_from_user_input_at_submit_time():
     for sig in ("async function createRoom(options) {", "async function joinRoom() {"):
         body = _function_body(app, sig)
         assert body.index("playerNameIsSystemDefault()") < body.index("fetch(")
-        assert re.search(r"saveRedlineSession\(\w+, nameAuto\)", body), sig
-    save = _function_body(app, "function saveRedlineSession(name = '', nameAuto) {")
+    create = _function_body(app, "async function createRoom(options) {")
+    assert "saveRedlineSession(creatorName, nameAuto)" in create
+    join = _function_body(app, "async function joinRoom() {")
+    assert "enterJoinedRoom(target, data, name, nameAuto)" in join
+    assert "enterJoinedRoom(data.game_id, data, name, nameAuto, listing.room.listing_id)" in join
+    entered = _function_body(app, "async function enterJoinedRoom(target, data, name, nameAuto, listingId) {")
+    assert "saveRedlineSession(name, nameAuto, listingId)" in entered
+    save = _function_body(app, "function saveRedlineSession(name = '', nameAuto, listingId) {")
     assert "name_auto" in save
     assert "rememberSeat?.(gameId, playerId, resumeToken, sessions[gameId].name, sessions[gameId].name_auto)" in save
     current = app.split("window.RedlineSession = {", 1)[1].split("};", 1)[0]
