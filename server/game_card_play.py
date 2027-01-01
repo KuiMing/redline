@@ -1530,11 +1530,16 @@ class CardPlayMixin:
         if index is None or index < 0 or index >= len(targets):
             return {'error': 'Invalid choice index'}
         selected = targets[index] or {}
+        if choice.get('choice_key') == 'bait_exhaustion_target' and selected.get('skip') is True:
+            self.pending_choice = None
+            return {'success': True, 'choice_key': choice['choice_key'], 'skipped': True}
         target_id = selected.get('id')
         if target_id is None:
             return {'error': 'Invalid target choice'}
         choice_key = choice.get('choice_key')
         if choice_key == 'bait_exhaustion_target':
+            if target_id == player.id:
+                return {'error': 'Invalid target choice'}
             target_player = next((p for p in self.players if getattr(p, 'id', None) == target_id), None)
             if target_player is None:
                 return {'error': 'Target player not found'}

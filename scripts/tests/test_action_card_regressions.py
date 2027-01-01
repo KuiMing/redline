@@ -583,12 +583,12 @@ def test_lure_exhaustion_draws_then_prompts_target_choice_after_self_remove():
 
     assert resolved.get('success'), resolved
     assert resolved.get('pending_choice') is True
-    # optional_trash 第 0 項＝「移除剛打出的牌」：誘導虛耗被移出遊戲，不會留在棄牌堆。
+    assert names(g.purchase_deck.discard_pile)[-1] == '誘導虛耗'
     assert resolved.get('removed_current_card') is True
     assert names(p1.deck.discard_pile) == []
     assert g.pending_choice and g.pending_choice['type'] == 'target_choice'
     assert g.pending_choice['choice_key'] == 'bait_exhaustion_target'
-    assert [entry['label'] for entry in g.pending_choice['targets']] == ['P2']
+    assert [entry['label'] for entry in g.pending_choice['targets']] == ['P2', '不指定']
 
     state_choice = g.state()['pending_choice']
     assert state_choice['type'] == 'target_choice'
@@ -597,7 +597,10 @@ def test_lure_exhaustion_draws_then_prompts_target_choice_after_self_remove():
     assert state_choice['step'] is None
     assert state_choice['options'] == []
     assert state_choice['towns'] == []
-    assert state_choice['targets'] == [{'id': p2.id, 'label': 'P2'}]
+    assert state_choice['targets'] == [
+        {'id': p2.id, 'label': 'P2'},
+        {'skip': True, 'label': '不指定'},
+    ]
 
     target_resolved = g.resolve_pending_choice(p1.id, 0)
 
@@ -626,24 +629,27 @@ def test_lure_exhaustion_draws_then_prompts_target_choice_after_self_remove():
     assert g.turn_log.get('successful_discard') is True
 
 
-def test_lure_exhaustion_skips_optional_trash_when_no_other_player_has_cards():
-    g = make_game()
-    p1, p2 = g.players
-    bait = card(g, '誘導虛耗')
-    p1.hand = [bait]
-    p1.deck.draw_pile = [Card('DrawnCard', 'command', {})]
-    p2.hand = []
+def test_lure_exhaustion_can_remove_but_cannot_target_self():
+    for has_target in (False, True):
+        g = make_game()
+        p1, p2 = g.players
+        bait = card(g, '誘導虛耗')
+        p1.hand = [bait]
+        p1.deck.draw_pile = [Card('DrawnCard', 'command', {})]
+        p2.hand = [card(g, '宣傳家')] if has_target else []
+        assert g.play_card(0, mode='action').get('pending_choice')
+        assert g.resolve_pending_choice(p1.id, 0)['removed_current_card']
+        assert g.purchase_deck.discard_pile[-1] is bait
+        if has_target:
+            assert [t['label'] for t in g.pending_choice['targets']] == ['P2', '不指定']
+            g.pending_choice['targets'].append({'id': p1.id, 'label': '自己'})
+            assert g.resolve_pending_choice(p1.id, 2)['error'] == 'Invalid target choice'
+            assert g.resolve_pending_choice(p1.id, 1)['skipped']
+        assert g.pending_choice is None
+        assert names(p1.hand) == ['DrawnCard']
+        assert names(p2.hand) == (['宣傳家'] if has_target else [])
+        assert p1.deck.discard_pile == p2.deck.discard_pile == []
 
-    result = g.play_card(0, mode='action')
-
-    assert result.get('success'), result
-    assert not result.get('pending_choice')
-    assert g.pending_choice is None
-    assert names(p1.hand) == ['DrawnCard']
-    assert names(p1.deck.discard_pile) == ['誘導虛耗']
-    assert p2.hand == []
-    assert p2.deck.discard_pile == []
-    assert any('optional trash was skipped' in line for line in g.action_log)
 
 
 def test_imitate_tactics_uses_target_player_top_card_not_own_top_card():

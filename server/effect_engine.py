@@ -345,29 +345,22 @@ class EffectEngine:
                     prompt = '誘導虛耗：可移除剛打出的誘導虛耗（僅限本牌）；若移除，可選擇 1 位玩家棄掉 1 張手牌。'
                 else:
                     prompt = f"{source_name or '此牌'}：你可以移除剛打出的這張牌，或移除 1 張手牌。"
-                targets = [
-                    {
-                        'id': getattr(other, 'id', None),
-                        'label': getattr(other, 'name', str(getattr(other, 'id', '目標玩家'))),
-                    }
-                    for other in getattr(game, 'players', [])
-                    if (
-                        other != player
-                        and getattr(other, 'id', None) is not None
-                        and (source_name != '誘導虛耗' or bool(getattr(other, 'hand', None)))
-                    )
-                ]
-                if source_name == '誘導虛耗' and not targets:
-                    game.log('誘導虛耗 had no player with hand cards to target; optional trash was skipped')
-                    return {'no_target': True}
                 followup_target_choice = None
                 if source_name == '誘導虛耗':
-                    followup_target_choice = {
-                        'choice_key': 'bait_exhaustion_target',
-                        'prompt': '誘導虛耗：請選擇 1 位玩家棄掉 1 張手牌。',
-                        'targets': targets,
-                        'source_name': source_name,
-                    }
+                    targets = [
+                        {'id': other.id, 'label': other.name}
+                        for other in game.players
+                        if other.id != player.id and other.id is not None and other.hand
+                    ]
+                    if targets:
+                        targets.append({'skip': True, 'label': '不指定'})
+                        followup_target_choice = {
+                            'choice_key': 'bait_exhaustion_target',
+                            'prompt': '誘導虛耗：可指定 1 位有手牌的其他玩家，由該玩家選 1 張手牌棄掉。',
+                            'targets': targets,
+                            'source_name': source_name,
+                        }
+
                 game._set_pending_card_choice(
                     player,
                     'optional_trash',

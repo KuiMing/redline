@@ -1687,12 +1687,17 @@ export class CardPlayMixin {
       return { error: "Invalid choice index" };
     }
     const selected = targets[index] ?? {};
+    if (choice.choice_key === "bait_exhaustion_target" && selected.skip === true) {
+      this.pending_choice = null;
+      return { success: true, choice_key: choice.choice_key, skipped: true };
+    }
     const target_id = selected.id ?? null;
     if (target_id == null) {
       return { error: "Invalid target choice" };
     }
     const choice_key = choice.choice_key ?? null;
     if (choice_key === "bait_exhaustion_target") {
+      if (target_id === player.id) return { error: "Invalid target choice" };
       target_player = listOf(this.players).find((p) => (p?.id ?? null) === target_id) ?? null;
       if (target_player == null) {
         return { error: "Target player not found" };
