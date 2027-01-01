@@ -173,7 +173,7 @@ def main() -> None:
         red_army_button_state = host.evaluate(
             """() => {
               const buttons = [...document.querySelectorAll('#factionList .faction-choice-btn')];
-              const redArmyBtn = buttons.find(b => b.textContent.trim() === '紅軍');
+              const redArmyBtn = buttons.find(b => b.textContent.trim().startsWith('紅軍'));
               return redArmyBtn ? {found: true, disabled: redArmyBtn.disabled, title: redArmyBtn.title} : {found: false};
             }"""
         )

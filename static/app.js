@@ -830,16 +830,23 @@ function chooseFaction(factionId) {
 
 function factionDraft(lobby) {
   const required = lobby.required_faction_by_player?.[playerId];
+  const requiredHint = '房間尚無紅軍；你是最後一個席位，只能選擇紅軍陣營。';
   const taken = new Set(Object.entries(lobby.factions || {})
     .filter(([id]) => id !== playerId).map(([, faction]) => factionCategoryOf(faction)));
-  function categoryError(id) {
-    if (id === 'red_army' && lobby.ai_red_army) return 'AI 紅軍已啟用，紅軍席位由電腦控制，玩家不可選擇';
-    if (required && id !== factionCategoryOf(required)) return '房間尚無紅軍；最後一個席位只能選擇紅軍';
-    if (taken.has(id)) return '其他玩家已選擇此陣營，請重新選擇';
-    return '';
+  function categoryRestriction({ id, label }) {
+    if (id === 'red_army' && lobby.ai_red_army) {
+      return { badge: 'AI 控制', reason: 'AI 紅軍已啟用，紅軍席位由電腦控制，玩家不可選擇' };
+    }
+    const mustChooseRed = required && id !== factionCategoryOf(required);
+    if (taken.has(id)) {
+      const nextStep = mustChooseRed ? requiredHint : '請重新選擇陣營。';
+      return { badge: '已被選走', reason: `「${label}」已被其他玩家選走。${nextStep}` };
+    }
+    return mustChooseRed ? { reason: requiredHint } : null;
   }
 
-  const category = pendingFactionCategory;
+  const restriction = pendingFactionCategory && categoryRestriction(pendingFactionCategory);
+  const category = restriction ? null : pendingFactionCategory;
   const option = category?.options.find(opt => opt.id === pendingFactionChoice);
   const towns = startingTowns(option);
   const base = pendingFactionBaseChoice;
@@ -852,12 +859,12 @@ function factionDraft(lobby) {
       ? '此根據地已被其他玩家選擇，請重新選擇' : '';
   }
 
-  let hint = category ? categoryError(category.id) : required
-    ? '房間尚無紅軍；你是最後一個席位，只能選擇紅軍陣營。' : '請先選擇你的陣營';
+  let hint = restriction?.reason || '';
+  if (!hint && !category) hint = required ? requiredHint : '請先選擇你的陣營';
   if (!hint && !option) hint = category.id === 'taiwan' ? '請選擇臺灣路線：綠線或藍線' : '請選擇具體陣營';
   if (!hint && option.base_options?.length) hint = towns.has(base) ? townError(base) : '請選擇根據地';
   const selection = hint ? null : { faction_id: option.id, base_name: base };
-  return { option, towns, base, categoryError, townError, hint, selection };
+  return { category, option, towns, base, categoryRestriction, townError, hint, selection };
 }
 
 async function confirmFactionChoice() {
@@ -1477,7 +1484,7 @@ function renderFactionPicker() {
   const confirmBtn = document.getElementById('confirmFactionBtn');
   if (!panel || !info || !list || !variants || !bases || !confirmBar || !confirmBtn || !gameId || !playerId) return;
 
-  const { option, towns, base, categoryError, townError, hint, selection } = factionDraft(latestLobbyState);
+  const { category: activeCategory, option, towns, base, categoryRestriction, townError, hint, selection } = factionDraft(latestLobbyState);
   const activeChoice = option?.id;
   const description = activeChoice
     ? `目前陣營：${factionDisplayName(activeChoice)}${base ? `｜根據地：${baseDisplayName(base)}` : ''}` : '';
@@ -1494,11 +1501,17 @@ function renderFactionPicker() {
 
   availableFactionCategories.forEach(category => {
     const btn = document.createElement('button');
-    const isSelectedCategory = pendingFactionCategory?.id === category.id;
-    btn.className = `faction-choice-btn faction-primary-btn${isSelectedCategory ? ' active' : ''}`;
+    const restriction = categoryRestriction(category);
+    btn.className = `faction-choice-btn faction-primary-btn${activeCategory?.id === category.id ? ' active' : ''}`;
     btn.textContent = category.label;
-    btn.title = categoryError(category.id);
-    btn.disabled = !!btn.title;
+    btn.title = restriction?.reason || '';
+    btn.disabled = !!restriction;
+    if (restriction?.badge) {
+      const badge = document.createElement('span');
+      badge.className = 'faction-status';
+      badge.textContent = restriction.badge;
+      btn.appendChild(badge);
+    }
     btn.onclick = () => {
       pendingFactionCategory = category;
       chooseFaction(category.mode === 'direct' ? category.options[0].id : null);
@@ -1506,9 +1519,9 @@ function renderFactionPicker() {
     list.appendChild(btn);
   });
 
-  if (pendingFactionCategory && pendingFactionCategory.mode !== 'direct') {
+  if (activeCategory && activeCategory.mode !== 'direct') {
     variants.style.display = 'flex';
-    pendingFactionCategory.options.forEach(opt => {
+    activeCategory.options.forEach(opt => {
       const vbtn = document.createElement('button');
       vbtn.className = `faction-choice-btn faction-variant-btn${activeChoice === opt.id ? ' active' : ''}`;
       vbtn.textContent = opt.variant || opt.name || opt.id;
@@ -1530,7 +1543,14 @@ function renderFactionPicker() {
     };
     bases.appendChild(bbtn);
   }
-  applyFactionPickerPadPhase();
+  if (!activeCategory && factionPickerPadPhase !== 'faction') {
+    enterFactionPickerPadPhase('faction');
+  } else {
+    applyFactionPickerPadPhase();
+  }
+  if (pendingFactionCategory && !activeCategory && document.activeElement === document.body) {
+    list.querySelector('button:enabled')?.focus();
+  }
 }
 
 // ------------------------------------------------------------ 陣營／根據地選擇：Joy-Con 階段流程

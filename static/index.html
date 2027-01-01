@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <title>REDLINE // STRATEGIC COMMAND</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="/static/style.css?v=room-seats-1" />
+  <link rel="stylesheet" href="/static/style.css?v=faction-status-1" />
   <!-- 客廳輪流（hot-seat）：在第一次繪製前就能遮住舞台，所以放在 <head>。 -->
   <script src="/static/hotseat_core.js?v=player-progress-1"></script>
   <script src="/static/hotseat_ui.js?v=room-seats-1"></script>
@@ -243,7 +243,7 @@
         <div>
           <div class="panel-title">FACTION & BASE SELECTION</div>
           <div id="factionPickerTitle" class="faction-picker-title">選擇陣營與根據地</div>
-          <div id="factionPickerInfo"></div>
+          <div id="factionPickerInfo" role="status"></div>
         </div>
         <button id="closeFactionPickerBtn" class="faction-picker-close-btn" type="button" onclick="closeFactionPickerModal()" aria-label="返回作戰室">返回作戰室</button>
       </header>
@@ -540,7 +540,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/player_messages_zh_tw.js?v=player-message-i18n-20260801"></script>
 <script src="/static/event_reveal_core.js?v=forced-choice-no-event-reveal-20261227"></script>
-<script src="/static/app.js?v=room-seats-1"></script>
+<script src="/static/app.js?v=faction-status-1"></script>
 <script src="/static/room_directory.js?v=room-seats-1"></script>
 <script src="/static/controller_core.js?v=joycon-first-command-help-20261101"></script>
 <script src="/static/living_room_core.js?v=joycon-first-command-help-20261101"></script>

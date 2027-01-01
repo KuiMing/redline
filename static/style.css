@@ -1903,6 +1903,24 @@ body.joycon-help-open {
   box-shadow: 0 0 0 1px rgba(214, 188, 250, 0.35), 0 0 18px rgba(124, 58, 237, 0.28);
 }
 
+.faction-primary-btn:disabled {
+  border-color: #475569;
+  background: #111923;
+  color: #b8c5d6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.faction-status {
+  margin-left: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd68c;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .faction-variant-btn {
   border: 1px solid rgba(58, 123, 213, 0.95);
   background: rgba(14, 28, 48, 0.96);
