@@ -538,6 +538,35 @@ test("1294, 1296: recruiting blocks even the otherwise legal 桃園 → 宜蘭 m
   expect(game.move_organization("桃園", "宜蘭")).toEqual({ success: true });
 });
 
+test.each(["自己", "不指定", "不移除", "R", "無手牌"])("誘導虛耗：%s", path => {
+  const game = setup();
+  const [actor, other] = game.players;
+  const bait = card("誘導虛耗");
+  actor.hand = [bait];
+  if (path !== "無手牌") actor.deck.draw_pile = [card("思想家")];
+  if (path === "R" || path === "不指定") other.hand = [card("宣傳家")];
+  expect(game.play_card(0, "action").pending_choice).toBe(true);
+  expect(game.pending_choice?.choice_key).toBe("optional_trash");
+  choose(game, "h", path === "不移除" ? 1 : 0);
+  if (path !== "不移除") expect(game.purchase_deck.discard_pile.at(-1)).toBe(bait);
+  if (!["不移除", "無手牌"].includes(path)) {
+    const targets = game.project("h").pending_choice.targets;
+    const labels = targets.map((t: { label: string }) => t.label);
+    expect(labels).toEqual([...(other.hand.length ? ["R"] : []), "自己", "不指定"]);
+    choose(game, "h", labels.indexOf(path));
+    if (path !== "不指定") {
+      const id = path === "自己" ? "h" : "r";
+      expect(game.pending_choice).toMatchObject({ choice_key: "bait_exhaustion_target_discard", player_id: id });
+      choose(game, id, 0);
+    }
+  }
+  expect(game.pending_choice).toBeNull();
+  expect(actor.hand.map(c => c.name)).toEqual(["自己", "無手牌"].includes(path) ? [] : ["思想家"]);
+  expect(actor.deck.discard_pile.map(c => c.name)).toEqual(path === "不移除" ? ["誘導虛耗"] : path === "自己" ? ["思想家"] : []);
+  expect(other.hand.length).toBe(path === "不指定" ? 1 : 0);
+  expect(other.deck.discard_pile.length).toBe(path === "R" ? 1 : 0);
+});
+
 test("1350: the reactor sees the intended target, not the actor", () => {
   const game = setup({ a: "hong_kong", b: "taiwan_green", r: "red_army" });
   game.players[0].hand = [card("誘導虛耗")];

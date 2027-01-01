@@ -444,27 +444,23 @@ export class EffectEngine {
         } else {
           prompt = `${source_name || "此牌"}：你可以移除剛打出的這張牌，或移除 1 張手牌。`;
         }
-        targets = listOf(game.players ?? [])
-          .filter(
-            (other) =>
-              other !== player &&
-              (other?.id ?? null) != null &&
-              (source_name !== "誘導虛耗" || present(other?.hand ?? null)),
-          )
-          .map((other) => ({ id: other?.id ?? null, label: other?.name ?? String(other?.id ?? "目標玩家") }));
-        if (source_name === "誘導虛耗" && !present(targets)) {
-          game.log("誘導虛耗 had no player with hand cards to target; optional trash was skipped");
-          return { no_target: true };
-        }
         followup_target_choice = null;
         if (source_name === "誘導虛耗") {
-          followup_target_choice = {
-            choice_key: "bait_exhaustion_target",
-            prompt: "誘導虛耗：請選擇 1 位玩家棄掉 1 張手牌。",
-            targets,
-            source_name,
-          };
+          targets = listOf(game.players ?? [])
+            .filter(other => other !== player && other?.id != null && present(other.hand))
+            .map(other => ({ id: other.id, label: other.name ?? String(other.id) }));
+          if (present(player.hand)) targets.push({ id: player.id, label: "自己" });
+          if (targets.length) {
+            targets.push({ skip: true, label: "不指定" });
+            followup_target_choice = {
+              choice_key: "bait_exhaustion_target",
+              prompt: "誘導虛耗：可指定 1 位有手牌的玩家，由該玩家選 1 張手牌棄掉。",
+              targets,
+              source_name,
+            };
+          }
         }
+
         game._set_pending_card_choice(player, "optional_trash", removable, prompt, {
           source_name: source_name || "此牌",
           context: context,

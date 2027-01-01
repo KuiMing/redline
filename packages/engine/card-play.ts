@@ -1687,6 +1687,10 @@ export class CardPlayMixin {
       return { error: "Invalid choice index" };
     }
     const selected = targets[index] ?? {};
+    if (choice.choice_key === "bait_exhaustion_target" && selected.skip === true) {
+      this.pending_choice = null;
+      return { success: true, choice_key: choice.choice_key, skipped: true };
+    }
     const target_id = selected.id ?? null;
     if (target_id == null) {
       return { error: "Invalid target choice" };
