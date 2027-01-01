@@ -142,10 +142,14 @@ describe("unmodified browser client", () => {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
-      "/static/app.js?v=room-seats-1", "/static/hotseat_core.js?v=player-progress-1",
+      "/static/app.js?v=faction-status-1", "/static/style.css?v=faction-status-1",
+      "/static/hotseat_core.js?v=player-progress-1",
       "/static/controller_ui.js?v=game-port-2", "/static/hotseat_ui.js?v=room-seats-1",
     ]));
     if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=room-seats-1");
+    const red = page.locator("#factionList button", { hasText: "紅軍" });
+    expect(await red.isDisabled()).toBe(true);
+    expect(await red.innerText()).toContain("AI 控制");
     await liberalBase(page);
     await page.click("#startGameBtn:enabled");
     for (const reload of [false, true]) {
@@ -194,6 +198,52 @@ describe("unmodified browser client", () => {
     await page.locator("#factionPicker").waitFor({ state: "hidden" });
     expect(submissions).toEqual([{ faction_id: "taiwan_green", base_name: "臺北" }]);
     await page.locator("#lobbyRoster .self", { hasText: "臺北" }).waitFor();
+  }, 30_000);
+
+  test.each([2, 4])("the picker marks claimed factions and updates a conflicting draft with %i players", async count => {
+    const host = await createRoom();
+    await ready(host, 0);
+    const game_id = await host.inputValue("#roomId");
+    for (let i = 2; i < count; i++) {
+      const joined = await host.request.post(`${server.url}/join`, { data: { game_id, name: `P${i}` } });
+      expect(await joined.json()).toHaveProperty("player_id");
+    }
+    const guest = await openPage(browser, server.url);
+    await guest.fill("#sfRoomCode", game_id);
+    await guest.click("#sfJoinBtn");
+    await guest.fill("#playerName", `P${count}`);
+    await guest.click("#joinRoomBtn");
+    await guest.locator("#factionPicker").waitFor();
+    const red = guest.locator("#factionList button", { hasText: "紅軍" });
+    expect(await red.isDisabled()).toBe(true);
+    expect(await red.innerText()).toContain("已被選走");
+
+    await choose(guest, "#factionList", "臺灣");
+    await choose(guest, "#factionVariantList", "藍線");
+    expect(await guest.isEnabled("#confirmFactionBtn")).toBe(true);
+    await host.click("#openFactionPickerBtn");
+    expect(await host.innerText("#factionList .active")).toBe("紅軍");
+    await choose(host, "#factionList", "臺灣");
+    await choose(host, "#factionVariantList", "綠線");
+    await host.click("#confirmFactionBtn");
+
+    const taken = guest.locator("#factionList button:disabled", { hasText: "臺灣" });
+    await taken.waitFor();
+    expect(await taken.innerText()).toContain("已被選走");
+    const hint = await guest.innerText("#factionPickerInfo");
+    if (count === 4) {
+      expect(hint).toMatch(/臺灣.*最後一個席位.*只能選擇紅軍/);
+      expect(await guest.locator("#factionList button:enabled").allInnerTexts()).toEqual(["紅軍"]);
+    } else {
+      expect(hint).toMatch(/臺灣.*重新選擇/);
+    }
+    expect(await guest.isVisible("#factionVariantList")).toBe(false);
+    expect(await guest.isVisible("#factionBaseList")).toBe(false);
+    expect(await guest.isEnabled("#confirmFactionBtn")).toBe(false);
+    expect(await red.innerText()).toBe("紅軍");
+    await choose(guest, "#factionList", "紅軍");
+    await guest.click("#confirmFactionBtn");
+    await guest.locator("#lobbyRoster .self", { hasText: "紅軍" }).waitFor();
   }, 30_000);
 
   test("an occupied draft base cannot be confirmed after a lobby refresh", async () => {
