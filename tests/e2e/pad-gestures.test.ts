@@ -1,5 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
+import { Card } from "../../packages/engine/models.ts";
 import { pads } from "./bridge.ts";
 import { dismissAnnouncements, view } from "./game.ts";
 import { launchBrowser, recordScenario, screenshot, startServer } from "./local.ts";
@@ -139,6 +140,49 @@ test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", a
   await revision(page, 3);
   expect(errors).toEqual([]);
 }, 30_000);
+
+test.each(["pointer", "Joy-Con"])("purchase receipt yields to a timed counter-reaction (%s)", async input => {
+  const { page, press, session, errors } = await deal(browser, server.url, ["領導", "爆料黑幕"]);
+  session.game.players[1].hand = [new Card("情報網", "spy")];
+  const opponent = session.connect("enemyA", () => {})!;
+  await page.click('[data-purchase-index="0"]');
+  await page.click("#openPurchaseConfirmBtn");
+  await page.click("#confirmPurchaseBtn");
+  await revision(page, 1);
+  const receipt = page.locator("#purchaseReceipt");
+  const modal = page.locator("#unavailableActionModal");
+  if (input === "Joy-Con") {
+    // Another tab can play for this seat while the receipt is open.
+    await receipt.click();
+    await modal.waitFor();
+    session.connect("viewer", () => {})!.message({ action: "play_card", index: 0, mode: "action" });
+  } else {
+    await page.click(`${handCard(0)} [data-card-mode="action"]`);
+  }
+  await revision(page, 2);
+  const choice = session.game.pending_choice!;
+  expect(choice).toMatchObject({ type: "reaction_choice", player_id: "enemyA" });
+  expect(await receipt.isDisabled()).toBe(true);
+  if (input === "pointer") await page.evaluate("showPurchaseReceipts()");
+  expect(await modal.isVisible()).toBe(false);
+  opponent.message({ action: "resolve_choice", choice_id: choice.choice_id, index: 1 });
+  await revision(page, 3);
+  expect((await view(page)).pending_choice).toMatchObject({ type: "reaction_choice", player_id: "viewer" });
+  expect(await modal.isVisible()).toBe(false);
+  expect(await receipt.isDisabled()).toBe(true);
+  if (input === "Joy-Con") {
+    await focus(page, ".reaction-choice-yes");
+    await padIdle(page);
+    press("A");
+  } else {
+    await page.click(".reaction-choice-yes");
+  }
+  await revision(page, 4);
+  expect((await view(page)).pending_choice).toBeNull();
+  await receipt.click();
+  expect(await modal.innerText()).toContain("宣傳家");
+  expect(errors).toEqual([]);
+}, 20_000);
 
 test.each([false, true])("cancelled first play preserves the end warning and later committed plays (reload=%s)", async reload => {
   const { page, me, errors } = await deal(browser, server.url, ["情報網", "樂捐者"], "liberals");

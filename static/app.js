@@ -2015,8 +2015,10 @@ function observeTurn(state) {
 }
 
 function showPurchaseReceipts() {
-  if (!turnContext?.receipts.length) return;
-  showActionMessageModal('本回合購買明細', turnContext.receipts.join('\n') + '\n新牌先進棄牌堆，通常要洗回牌庫後才有機會抽到。');
+  if (!turnContext?.receipts.length || window.lastGameState?.pending_choice) return;
+  showActionMessageModal('本回合購買明細',
+    turnContext.receipts.join('\n') + '\n新牌先進棄牌堆，通常要洗回牌庫後才有機會抽到。',
+    { receipt: true });
 }
 
 function purchaseShortfall(cost, me) {
@@ -2082,6 +2084,8 @@ function updatePurchaseSelectionControls(state = window.lastGameState || {}) {
   const receipt = document.getElementById('purchaseReceipt');
   const latest = turnContext?.receipts.at(-1);
   receipt.hidden = !latest;
+  receipt.disabled = !!state.pending_choice;
+  receipt.title = receipt.disabled ? '目前的選擇結束後可查看收據' : '';
   receipt.textContent = latest ? `收據 ${turnContext.receipts.length} ›` : '';
   summary.textContent = selection.cards.length
     ? `已選 ${selection.cards.length} 張｜合計 ${purchaseCostText(selection.total)}｜${shortfall ? '還差 ' + shortfall : '可以購買'}`
@@ -2637,6 +2641,10 @@ function renderChoiceModal(state) {
   if (!overlay || !title || !desc || !mapHint || !cards || !closeBtn) return;
 
   const choice = state.pending_choice || null;
+  // A peer's reaction can immediately become our timed counter-reaction.
+  if (choice && document.querySelector('#unavailableActionModal[data-receipt]')) {
+    closeUnavailableActionModal();
+  }
   const me = (state.players || []).find(p => p.id === playerId) || null;
   const isMine = !!(choice && me && choice.player_id === me.id);
   if (!choice || !isMine) {
@@ -3670,6 +3678,7 @@ function showActionMessageModal(titleText, message, options = {}) {
   }
   title.textContent = titleText || '操作提示';
   body.textContent = message || '請先完成目前的待選效果。';
+  modal.toggleAttribute('data-receipt', !!options.receipt);
   modal.classList.toggle('reaction-close-only', !!options.iconCloseOnly);
   modal.style.display = 'flex';
   modal.setAttribute('aria-hidden', 'false');
