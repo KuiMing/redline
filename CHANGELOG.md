@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [2.3.0] - 2027-01-01
+
+### 新增
+
+- Cloudflare 公開大廳以席位格顯示真人參與人數與容量，並標出可返回原席的房間。
+
+### 變更
+
+- 真人紅軍與 AI 紅軍改用獨立入口卡。房間代碼輸入框與公開列表整合，手機版依螢幕寬度排列。
+
+### 修正
+
+- 調整大廳底圖與操作區的尺寸，修正公開房間列表超出背景的問題。
+
 ## [2.2.0] - 2027-01-01
 
 ### Added
@@ -289,7 +303,8 @@
 - 修正陣營選擇、根據地按鈕高度、面板尺寸、HUD 排列與小型 viewport 裁切。
 - 修正抽牌資訊外洩，避免其他玩家看到不應公開的卡牌名稱。
 
-[Unreleased]: https://github.com/KuiMing/redline/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/KuiMing/redline/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/KuiMing/redline/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/KuiMing/redline/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/KuiMing/redline/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/KuiMing/redline/compare/v1.5.0...v2.0.0
