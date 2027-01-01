@@ -1388,11 +1388,9 @@ body.joycon-help-open {
 
 .hand-card-actions button:disabled {
   cursor: not-allowed;
-  opacity: 0.42;
-  filter: grayscale(0.55);
-  border-color: rgba(100, 116, 139, 0.55);
-  background: rgba(15, 23, 42, 0.52);
-  color: rgba(226, 232, 240, 0.58);
+  border-color: #465169;
+  background: #1d2636;
+  color: #aab6ca;
 }
 
 #purchaseSection .card:hover,
@@ -4920,7 +4918,27 @@ html[data-runtime="worker"] #lobby[data-flow="start"][data-start-step="entry"] {
 html[data-display="living-room"] #hud { height: 56px; padding: 8px 16px; font-size: 18px; }
 html[data-display="living-room"] .hud-chip { flex: 0 0 auto; min-height: 34px; padding: 3px 12px; font-weight: 600; white-space: nowrap; }
 html[data-display="living-room"] #victoryProgress { font-size: 15px; line-height: 1.12; }
-html[data-display="living-room"] #phaseActionMetaWrap { flex-basis: 360px; max-width: 360px; }
+html[data-display="living-room"] .hud-main-row {
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  font-size: 16px;
+}
+html[data-display="living-room"] .hud-main-row > .hud-chip { padding-inline: 7px; }
+html[data-display="living-room"] .hud-organizations {
+  display: grid;
+  min-width: 126px;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 20px);
+  gap: 2px 6px;
+}
+html[data-display="living-room"] .hud-organizations .hud-chip {
+  font-size: 14px;
+  padding: 0 3px;
+  min-height: 0;
+}
+html[data-display="living-room"] #phaseActionMetaWrap { flex-basis: 300px; max-width: 300px; }
+html[data-display="living-room"] #victoryProgress:has(span + span) { max-width: 236px; }
 html[data-display="living-room"] #phaseActionMeta { font-size: 18px; }
 html[data-display="living-room"] #gameTabs { height: 52px; gap: 6px; padding: 6px 12px; overflow: hidden; }
 html[data-display="living-room"] .game-tab { font-size: 17px; font-weight: 600; padding: 7px 12px; }
