@@ -69,7 +69,7 @@ def run_checks():
           };
         }
         """)
-        page.locator('#hand button').filter(has_text='行動').click()
+        page.locator('#hand button[data-card-name="走漏風聲"][data-card-mode="action"]').click()
         page.wait_for_selector('#factionActionModal', state='visible')
         modal_text = page.locator('#factionActionModal').inner_text()
         modal_box = page.locator('#factionActionModal .modal-glass').bounding_box()

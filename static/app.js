@@ -1834,6 +1834,12 @@ function connect(options = {}) {
   }
   // 客廳輪流：本機 hot-seat 席位在第一份 state 確認行動者之前一律遮住；其他遊戲不介入。
   window.RedlineHotSeat?.onConnect?.(gameId, playerId);
+  if (!options.reconnect) {
+    window.RedlineTimeline.reset();
+    roomActivityLog = null;
+    turnContext = null;
+    selectedPurchaseIndices.clear();
+  }
   ws = resumeToken ? new WebSocket(websocketUrl(), resumeToken) : new WebSocket(websocketUrl());
 
   ws.onopen = () => {
@@ -1843,10 +1849,18 @@ function connect(options = {}) {
   };
 
   ws.onmessage = async (event) => {
+    if (event.currentTarget !== ws) return;
     const state = JSON.parse(event.data);
+    if (state.type === 'chat') {
+      window.RedlineTimeline.append('chat', state.name, state.text);
+      return;
+    }
     window.lastGameState = state;
+    observeTurn(state);
     // 客廳輪流：依伺服器權威行動者先套用交接遮罩，再 render（遮罩在畫面更新前就位）。
     window.RedlineHotSeat?.onState?.(state, gameId, playerId);
+    // Follow only the main socket, not redraws or duplicate map frames.
+    renderRoomActivity(state);
     if (aiPublicHoldRequestedFor !== ws && window.RedlineHotSeat?.wantsAiPublicHold?.(state)) {
       aiPublicHoldRequestedFor = ws; // 每條連線只要求一次；伺服器回的 state 會帶 public_hold: true
       sendAction('ai_public_hold', {enabled: true});
@@ -1970,6 +1984,76 @@ function purchaseCostText(cost) {
   return parts.length ? parts.join(' ＋ ') : '免費';
 }
 
+// Only the game socket records receipts. The map can forward the same snapshot.
+let turnContext = null;
+
+function observeTurn(state) {
+  const me = state.players?.find(player => player.id === playerId);
+  if (!me || !isMyTurnState(state) || state.game_phase !== 'main') {
+    turnContext = null;
+    return;
+  }
+  const key = JSON.stringify([gameId, playerId, state.turn]);
+  if (turnContext?.key !== key) {
+    turnContext = {key, initialHand: me.hand, acted: false, receipts: []};
+  }
+  const result = state.last_action_result;
+  if (result?.purchased_cards?.length && result.payment && !state.error) {
+    const names = result.purchased_cards.join('、');
+    turnContext.receipts.push(`${names}｜${purchaseCostText(result.payment)} → 棄牌堆`);
+  }
+  if (me.hand?.length !== turnContext.initialHand?.length
+    || me.hand?.some((card, index) => card !== turnContext.initialHand[index])
+    || state.faction_action_used || state.red_army_action_count || turnContext.receipts.length) {
+    turnContext.acted = true;
+  }
+}
+
+function showPurchaseReceipts() {
+  if (!turnContext?.receipts.length) return;
+  showActionMessageModal('本回合購買明細', turnContext.receipts.join('\n') + '\n新牌先進棄牌堆，通常要洗回牌庫後才有機會抽到。');
+}
+
+function purchaseShortfall(cost, me) {
+  const money = cost.money - (me?.resources?.money || 0);
+  const propaganda = cost.propaganda - (me?.resources?.propaganda || 0);
+  return [money > 0 && `${money}資金`, propaganda > 0 && `${propaganda}宣傳`].filter(Boolean).join('、');
+}
+
+function turnEndWarnings() {
+  const state = window.lastGameState;
+  if (!state || !isMyTurnState(state) || state.turn_phase !== 'action') return [];
+  const {cards, me} = purchaseSelectionDetails(state);
+  const {money, propaganda} = me.resources;
+  const lines = [];
+  if (cards.length) lines.push(`尚未購買：${cards.map(card => card.name).join('、')}。結束後會取消勾選。`);
+  const unused = [money && `資金 ${money}`, propaganda && `宣傳 ${propaganda}`, me.moves_left && `移動 ${me.moves_left}`];
+  if (unused.some(Boolean)) lines.push(`結束後將清空：${unused.filter(Boolean).join('、')}。`);
+  if (state.pending_topdeck_uses && state.topdeck_candidates_count) lines.push('本回合仍可使用卡牌置頂。');
+  if (!turnContext?.acted && me.hand?.length) lines.push(`還有 ${me.hand.length} 張手牌，可先出牌。`);
+  if (lines.length) lines.push('未打出的手牌會保留，不足 5 張時會從牌庫補牌。');
+  return lines;
+}
+
+function requestTurnAdvance() {
+  if (!window.RedlineTurnConfirm.required()) sendAction('advance');
+}
+
+function actionHint(state, selection) {
+  const {me, cards, affordable, total} = selection;
+  const hasHand = me?.hand?.length;
+  if (cards.length) {
+    if (affordable) return '資源足夠，按「購買」查看明細。';
+    return `還差 ${purchaseShortfall(total, me)}，${hasHand ? '可出牌或調整選擇' : '請調整選擇'}。`;
+  }
+  if (state.pending_topdeck_uses && state.topdeck_candidates_count) return '可按「卡牌置頂」選擇剛買的牌。';
+  if (me?.moves_left) return '還有移動點，可到戰略地圖遷移組織。';
+  if (me?.resources?.money || me?.resources?.propaganda) return hasHand
+    ? '可先選購卡牌，或繼續出牌累積資源。' : '可選購卡牌；不用剩餘資源就結束行動。';
+  if (!hasHand) return '手牌已用完，確認其他行動後可結束行動。';
+  return turnContext?.acted ? '可繼續出牌，或按「結束行動」。' : '輪到你：先看手牌，選擇資源或行動。';
+}
+
 function updatePurchaseSelectionControls(state = window.lastGameState || {}) {
   const controls = document.getElementById('purchaseSelectionControls');
   const summary = document.getElementById('purchaseSelectionSummary');
@@ -1987,13 +2071,33 @@ function updatePurchaseSelectionControls(state = window.lastGameState || {}) {
     return;
   }
   const selection = purchaseSelectionDetails(state);
+  const shortfall = purchaseShortfall(selection.total, selection.me);
+  const receipt = document.getElementById('purchaseReceipt');
+  const latest = turnContext?.receipts.at(-1);
+  receipt.hidden = !latest;
+  receipt.textContent = latest ? `收據 ${turnContext.receipts.length} ›` : '';
   summary.textContent = selection.cards.length
-    ? `已選 ${selection.cards.length} 張｜合計 ${purchaseCostText(selection.total)}`
-    : '';
+    ? `已選 ${selection.cards.length} 張｜合計 ${purchaseCostText(selection.total)}｜${shortfall ? '還差 ' + shortfall : '可以購買'}`
+    : latest ? `已購買：${latest}` : '';
+  summary.title = summary.textContent;
+  if (rawPhase === 'action' && state.game_phase === 'main' && !pendingChoiceWaitText(state)) {
+    setPhaseActionMeta(actionHint(state, selection));
+  }
+  buyBtn.classList.toggle('purchase-blocked', !!shortfall);
   clearBtn.disabled = selection.cards.length === 0;
   buyBtn.disabled = selection.cards.length === 0 || !selection.affordable;
   buyBtn.textContent = '購買';
-  buyBtn.title = selection.cards.length > 0 && !selection.affordable ? '所選卡牌的合計費用超過目前資源。' : '';
+  buyBtn.title = shortfall ? `還差 ${shortfall}` : '';
+}
+
+function setPurchaseSelected(button, selected) {
+  const card = button.closest('.purchase-card-item').querySelector('.card');
+  card.classList.toggle('purchase-card-selected', selected);
+  button.classList.toggle('is-selected', selected);
+  button.setAttribute('aria-pressed', String(selected));
+  const label = selected ? '取消選擇' : button.dataset.offer;
+  button.querySelector('.purchase-card-select-label').textContent = label;
+  button.setAttribute('aria-label', `${label}：${card.dataset.cardName}`);
 }
 
 function togglePurchaseSelection(event, index) {
@@ -2003,25 +2107,13 @@ function togglePurchaseSelection(event, index) {
   const selected = !selectedPurchaseIndices.has(index);
   if (selected) selectedPurchaseIndices.add(index);
   else selectedPurchaseIndices.delete(index);
-  const item = button.closest('.purchase-card-item');
-  const card = item?.querySelector('.card');
-  if (card) card.classList.toggle('purchase-card-selected', selected);
-  button.classList.toggle('is-selected', selected);
-  button.setAttribute('aria-pressed', String(selected));
-  const label = button.querySelector('.purchase-card-select-label');
-  if (label) label.textContent = selected ? '取消選擇' : '選擇卡牌';
+  setPurchaseSelected(button, selected);
   updatePurchaseSelectionControls();
 }
 
 function clearPurchaseSelection() {
   selectedPurchaseIndices.clear();
-  document.querySelectorAll('.purchase-card-selected').forEach(card => card.classList.remove('purchase-card-selected'));
-  document.querySelectorAll('.purchase-card-select-button.is-selected').forEach(button => {
-    button.classList.remove('is-selected');
-    button.setAttribute('aria-pressed', 'false');
-    const label = button.querySelector('.purchase-card-select-label');
-    if (label) label.textContent = '選擇卡牌';
-  });
+  document.querySelectorAll('.purchase-card-select-button.is-selected').forEach(button => setPurchaseSelected(button, false));
   updatePurchaseSelectionControls();
 }
 
@@ -2055,8 +2147,7 @@ function confirmSelectedPurchase() {
   const selection = purchaseSelectionDetails();
   if (!selection.cards.length || !selection.affordable) return;
   closePurchaseConfirmModal();
-  selectedPurchaseIndices.clear();
-  updatePurchaseSelectionControls();
+  clearPurchaseSelection();
   sendAction('buy_cards', {indices: selection.indices});
 }
 
@@ -3345,7 +3436,7 @@ function openEthnicRitualGuessModal() {
 
 function strategicMapUrl() {
   const url = new URL('/static/leaflet_game_map.html', window.location.origin);
-  url.searchParams.set('v', 'game-port-1');
+  url.searchParams.set('v', 'command-center-1');
   if (gameId) url.searchParams.set('gameId', gameId);
   if (playerId) url.searchParams.set('playerId', playerId);
   return url.toString();
@@ -4069,6 +4160,27 @@ function renderPlayerStatusCards(state) {
 // 個人資訊頁內 Tab：遊戲中隨時查看自己陣營的能力/規則限制/獲勝條件。
 // 資料萃取邏輯與 lobby 的 renderFactionDetails 相同（能力=abilities 排除 setup/restriction 型；
 // 規則與限制=setup_effects+special_rules+restrictions+setup/restriction 型能力；根據地能力併入能力）。
+function victoryProgressText(goal, compact = false) {
+  const requirements = goal.requirements || [];
+  const missing = requirements.filter(req => !req.met);
+  const gates = compact
+    ? (missing.length ? `，尚缺 ${missing.length} 項` : '')
+    : requirements.map(req => `｜${req.met ? '已達成' : '還需'}：${req.label}`).join('');
+  const label = compact && goal.type === 'default_survival' ? '守住回合' : goal.label;
+  return `${label} ${goal.current}/${goal.target}${gates}`;
+}
+
+function victoryProgressHud(state) {
+  const goals = state.victory_progress || [];
+  if (!goals.length) return '';
+  const details = goals.map(goal => victoryProgressText(goal)).join(' 或 ');
+  const summary = goals.map(goal => `<span>${escapeHtml(victoryProgressText(goal, true))}</span>`).join(' 或 ');
+  const progress = goals.length === 1 && goals[0].target > 0
+    ? Math.min(100, 100 * goals[0].current / goals[0].target) : 0;
+  return `<button id="victoryProgress" type="button" onclick="setActiveGameView('myFaction')"
+    style="--goal-progress:${progress}%" title="${escapeHtml(details)}｜點擊查看獲勝條件">勝利目標 · ${summary}</button>`;
+}
+
 function renderMyFactionView(state = window.lastGameState || {}) {
   const titleEl = document.getElementById('myFactionTitle');
   const bodyEl = document.getElementById('myFactionBody');
@@ -4164,6 +4276,9 @@ function renderMyFactionView(state = window.lastGameState || {}) {
     section('目前生效能力', abilities.map(renderItem)),
     section('規則與限制', rules),
     section('獲勝條件', wins),
+    state.victory_progress?.length
+      ? section('有效進度（回合結束時判定）', state.victory_progress.map(goal => victoryProgressText(goal)))
+      : '',
   ].join('');
   bodyEl.querySelectorAll('[data-hk-relocate-town]').forEach(button => {
     button.addEventListener('click', () => {
@@ -4427,8 +4542,7 @@ function anotherModalIsVisible() {
     if (!modal) return false;
     const style = getComputedStyle(modal);
     const shown = style.display !== 'none' && style.visibility !== 'hidden' && modal.getClientRects().length > 0;
-    if (!shown) return false;
-    return !(id === 'peerActionNotice' && modal.classList.contains('peer-action-notice-minimized'));
+    return shown;
   });
 }
 
@@ -4759,62 +4873,42 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.lastGameState) renderVictoryModal(window.lastGameState);
   });
 
-  const peerMinimizeBtn = document.getElementById('peerActionNoticeMinimizeBtn');
-  if (peerMinimizeBtn) peerMinimizeBtn.addEventListener('click', () => {
-    peerActionNoticeMinimized = !peerActionNoticeMinimized;
-    applyPeerActionNoticeMinimizedState();
-  });
 });
 
-// 其他玩家動態通知（2026-08-06 使用者需求；2026-08-06 兩輪依使用者回饋改版為「預設是
-// 真正擋住畫面的大型跳出視窗，主動縮小才變成左下角小卡片」，不是一開始就縮成小卡片、
-// 也沒有另一個圓形徽章狀態）。純前端從既有 action_log 逐行比對「這行是不是某個非本人
-// 玩家開頭 + 內文含哪張已知卡名」，不需要後端額外欄位——每一行 log 訊息
-// （server/game.py 的 self.log(...)）約定俗成都是以 `{player.name}` 開頭，卡名出現的
-// 位置不固定，所以用「掃過 cardPresentationCatalog 全部卡名、取內文中最長的相符字串」
-// 來避免短卡名誤判成另一張長卡名的子字串。
-let peerActionNoticeLogSnapshot = [];
-let peerActionNoticeGameId = null;
-let peerActionNoticeMinimized = false;
-let peerActionNoticeHasContent = false;
+// The log rolls at 100 entries. Consume every new public action, not only the last one.
+let roomActivityLog = null;
 
-function applyPeerActionNoticeMinimizedState() {
-  const overlay = document.getElementById('peerActionNotice');
-  const btn = document.getElementById('peerActionNoticeMinimizeBtn');
-  if (overlay) overlay.classList.toggle('peer-action-notice-minimized', peerActionNoticeMinimized);
-  if (btn) {
-    btn.textContent = peerActionNoticeMinimized ? '⤢' : '—';
-    btn.title = peerActionNoticeMinimized ? '展開通知' : '縮小到左下角';
-    btn.setAttribute('aria-label', btn.title);
-  }
+function sendRoomChat(text) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !text.trim()) return false;
+  ws.send(JSON.stringify({action: 'chat', text}));
+  return true;
 }
 
-function rememberPeerActionLog(entries) {
-  if (Array.isArray(entries)) peerActionNoticeLogSnapshot = entries.slice();
-}
-
-function peerActionNoticeNewEntryStart(entries) {
-  const previous = peerActionNoticeLogSnapshot;
-  if (!previous.length) return 0;
-  if (previous.length === entries.length && previous.every((entry, index) => entry === entries[index])) {
-    return entries.length;
-  }
-  for (let overlap = Math.min(previous.length, entries.length); overlap > 0; overlap--) {
-    const previousStart = previous.length - overlap;
-    if (entries.slice(0, overlap).every((entry, index) => entry === previous[previousStart + index])) {
-      return overlap;
-    }
+function newActivityStart(entries) {
+  if (!roomActivityLog) return entries.length;
+  for (let overlap = Math.min(roomActivityLog.length, entries.length); overlap > 0; overlap--) {
+    const start = roomActivityLog.length - overlap;
+    if (entries.slice(0, overlap).every((entry, i) => entry === roomActivityLog[start + i])) return overlap;
   }
   return 0;
 }
 
-function closePeerActionNotice(entries = null) {
-  const overlay = document.getElementById('peerActionNotice');
-  if (Array.isArray(entries)) rememberPeerActionLog(entries);
-  peerActionNoticeMinimized = false;
-  peerActionNoticeHasContent = false;
-  if (overlay) overlay.style.display = 'none';
-  applyPeerActionNoticeMinimizedState();
+function renderRoomActivity(state) {
+  const entries = state.action_log || [];
+  const start = newActivityStart(entries);
+  roomActivityLog = entries.slice();
+  if (window.RedlineHotSeat?.aiPublicActive?.()) return;
+  const players = state.players || [];
+  const playerNames = players.map(p => p.name);
+  for (const raw of entries.slice(start)) {
+    const text = raw.replace(/^\[Turn \d+\]\s*/, '');
+    // Legacy entries have names, not IDs. Never attribute an ambiguous line to a peer.
+    const matches = players.filter(p => p.name && text.startsWith(p.name));
+    if (matches.length !== 1 || matches[0].id === playerId) continue;
+    const actor = matches[0];
+    const localized = localizePeerActionNoticeText({ actor, text, playerNames });
+    window.RedlineTimeline.append('activity', actor.name, localized.slice(actor.name.length).trim());
+  }
 }
 
 function localizePeerActionNoticeText({ actor, text, playerNames = [] }) {
@@ -4867,104 +4961,30 @@ function localizePeerActionNoticeText({ actor, text, playerNames = [] }) {
   return finish(localized || '完成了一項行動');
 }
 
-function findLatestPeerActionSinceIndex(state, fromIndex) {
-  const entries = state.action_log || [];
-  const players = state.players || [];
-  for (let i = entries.length - 1; i >= fromIndex; i--) {
-    const raw = entries[i];
-    if (typeof raw !== 'string') continue;
-    const stripped = raw.replace(/^\[Turn \d+\]\s*/, '');
-    // Legacy log lines contain names, not seat IDs. Never attribute an ambiguous line to a peer.
-    const matches = players.filter(p => p.name && stripped.startsWith(p.name));
-    if (matches.length !== 1 || matches[0].id === playerId) continue;
-    const actor = matches[0];
-    let cardName = null;
-    let bestLength = 0;
-    const catalog = cardPresentationCatalog || {};
-    for (const name of Object.keys(catalog)) {
-      if (name.length > bestLength && stripped.includes(name)) {
-        cardName = name;
-        bestLength = name.length;
-      }
-    }
-    return { actor, text: stripped, cardName, playerNames: (state.players || []).map(p => p.name) };
-  }
-  return null;
+// Short action summaries complement the full, variant-specific card face.
+const HAND_ACTION_LABELS = {
+  宣傳家: '移除建組織', 思想家: '移除建組織', 資助者: '移除換資源', 資本家: '移除換資源',
+  分神: '可移除此牌', 交通經驗丙: '遷移 2 次', 交通經驗乙: '遷移 4 次', 交通經驗甲: '遷移 6 次',
+  領導: '抽 1 張', 謀劃: '抽 2 張', 戰略: '抽 3 張', 合作談判: '雙方抽牌', 高效行動: '抽 3 棄 2',
+  模仿戰術: '借用頂牌', 乘勝追擊: '回收棄牌', 擴大戰果: '回收棄牌', 誘導虛耗: '抽牌、干擾',
+  點燃熱情: '抽 1–2 張', 樹立信心: '抽 1–2 張', 網羅人才: '搜尋牌庫', 凝聚共識: '抽 3 棄 2',
+  思想建設: '抽牌、增距', 派遣間諜: '犧牲瓦解', 內應間諜: '瓦解組織', 情報網: '選擇效果',
+  離間: '放入內鬥', 走漏風聲: '棄對方頂牌', 地下黨: '三選一', 組織經驗丙: '建立組織',
+  組織經驗乙: '建立組織', 組織經驗甲: '建立組織', 批判: '移除 1 張', 批鬥: '移除 2 張',
+  武裝者: '對手棄牌', 武裝小隊: '對手棄牌', 武裝集團: '對手棄牌', 輿論丕變: '刷新市場',
+  行動預告: '置頂＋宣傳', 企業人脈: '借用市集牌', 企畫遊說: '獲得資金', 行動募資: '置頂＋資金',
+  紅軍奧援: '抽牌',
+};
+
+function handActionLabel(card, info) {
+  if (REACTION_ONLY_ACTION_CARDS.has(card)) return '僅供反應';
+  if (info?.effect_text === '無效果。') return '行動：無效果';
+  return HAND_ACTION_LABELS[card] || (/奧援/.test(card) ? '發動奧援' : '行動');
 }
 
-function renderPeerActionNotice(state) {
-  const overlay = document.getElementById('peerActionNotice');
-  if (!overlay) return;
-  const entries = state.action_log || [];
-  const sharedResultName = state.last_action_result?.name || '';
-  if (SHARED_RESULT_MODAL_ACTION_NAMES.has(sharedResultName)) {
-    // 公開陣營能力結果已由共用的中央提示視窗顯示；消耗相同 log，避免再疊一層其他玩家動態。
-    closePeerActionNotice(entries);
-    return;
-  }
-
-  if (peerActionNoticeGameId !== gameId) {
-    // (Re)connected to a different game: don't replay the whole history as "new".
-    peerActionNoticeGameId = gameId;
-    peerActionNoticeLogSnapshot = [];
-    closePeerActionNotice(entries);
-    return;
-  }
-
-  if (window.RedlineHotSeat?.aiPublicActive?.()) {
-    // 客廳輪流：AI 紅軍的行動已由置中的公開視窗顯示；消耗相同 log，避免再疊一層玩家動態。
-    closePeerActionNotice(entries);
-    return;
-  }
-
-  if (isMyTurnState(state)) {
-    // 前一位玩家的廣播不應擋住本人新回合；連縮小狀態一併收掉，且消耗到最新 log，
-    // 避免之後切回等待狀態時又重播上一回合的舊通知。
-    closePeerActionNotice(entries);
-    return;
-  }
-
-  const hasPendingChoiceForViewer = !!(state.pending_choice && state.pending_choice.player_id === playerId);
-  if (hasPendingChoiceForViewer) {
-    // 2026-08-09 使用者回報並要求：武裝系列等卡牌會要求對方立即互動（例如選擇要棄掉
-    // 哪些手牌），先前只有「取消反應」這種有時限的 choice 才會跳過通知直接讓玩家操作，
-    // 其他 pending choice（例如武裝小隊的 armed_target_discard）仍會被「其他玩家動態」
-    // 大型轉播疊層蓋住，玩家得先手動縮小通知才能看到、操作選擇視窗。使用者要求只要是
-    // 輪到自己要處理的 pending choice，一律直接讓玩家操作，不要再多一道縮小通知的步驟。
-    // 消耗這次 log 並關閉通知，待選擇結束後也不重播同一則出牌紀錄。
-    closePeerActionNotice(entries);
-    return;
-  }
-
-  const newEntryStart = peerActionNoticeNewEntryStart(entries);
-  rememberPeerActionLog(entries);
-  if (newEntryStart >= entries.length) return;
-  const found = findLatestPeerActionSinceIndex(state, newEntryStart);
-  if (!found) return;
-  peerActionNoticeHasContent = true;
-
-  const playerEl = document.getElementById('peerActionNoticePlayer');
-  const textEl = document.getElementById('peerActionNoticeText');
-  const artEl = document.getElementById('peerActionNoticeArt');
-  if (playerEl) {
-    const color = factionNameColor(found.actor.faction) || '#e5ecf5';
-    playerEl.innerHTML = `<span style="color:${color}">${escapeHtml(found.actor.name)}</span>`;
-  }
-  if (textEl) textEl.textContent = localizePeerActionNoticeText(found);
-  if (artEl) {
-    const artUrl = found.cardName ? playableCardArtUrl(found.cardName) : '';
-    artEl.classList.remove('peer-action-notice-art-load-failed');
-    artEl.classList.toggle('peer-action-notice-art-empty', !artUrl);
-    artEl.innerHTML = artUrl
-      ? `<img class="peer-action-notice-art-image" src="${artUrl}" alt="${escapeHtml(found.cardName)}" onerror="this.parentElement.classList.add('peer-action-notice-art-load-failed')">`
-      : '';
-  }
-
-  // Every fresh action re-surfaces as the full "broadcast" view, even if the
-  // previous notice had been minimized — minimizing only dismisses that one instance.
-  peerActionNoticeMinimized = false;
-  overlay.style.display = 'flex';
-  applyPeerActionNoticeMinimizedState();
+function handResourceLabel(info) {
+  if (info?.resource_text === '無') return '無資源';
+  return info?.resource_text?.replaceAll('+', ' ').replace(/(資金|宣傳)(\d+)/g, '$1+$2') || '資源';
 }
 
 async function render(state) {
@@ -4996,7 +5016,6 @@ async function render(state) {
   renderChoiceModal(state);
   renderRedArmyReactionMessages(state, me);
   renderVictoryModal(state);
-  renderPeerActionNotice(state);
 
   // HUD
   const hud = document.getElementById('hud');
@@ -5005,7 +5024,7 @@ async function render(state) {
     const players = state.players || [];
     const orgInfo = players.map(p => {
       const total = Object.values(p.orgs || {}).reduce((a,b)=>a+b,0);
-      return `<span class="hud-chip">${escapeHtml(p.name)} 組織 ${total}</span>`;
+      return `<span class="hud-chip">${escapeHtml(p.name)}${p.id === playerId ? '（我）' : ''} 組織 ${total}</span>`;
     }).join('');
 
     const me = players.find(p => p.id === playerId);
@@ -5016,10 +5035,9 @@ async function render(state) {
     hudMainRow.innerHTML = `
       <span class="hud-chip hud-chip-primary">回合 ${state.turn}</span>
       <span class="hud-chip">當前玩家 <span${(() => { const f = window.RedlineHotSeatCore.currentPlayer(state)?.faction; const c = factionNameColor(f); return c ? ` style="color:${c};font-weight:700"` : ''; })()}>${escapeHtml(state.current_player)}</span></span>
-      <span class="hud-chip hud-chip-resource">資金 ${myMoney}</span>
-      <span class="hud-chip hud-chip-resource">宣傳 ${myPropaganda}</span>
-      <span class="hud-chip">移動 ${myMoves}</span>
-      ${orgInfo}
+      <span class="hud-chip hud-chip-resource"><b>我 · ${escapeHtml(me?.name)}</b> 資金 ${myMoney}　宣傳 ${myPropaganda}　移動 ${myMoves}</span>
+      ${victoryProgressHud(state)}
+      <span class="hud-organizations">${orgInfo}</span>
     `;
 
     const gameShell = document.getElementById('gameShell');
@@ -5027,13 +5045,14 @@ async function render(state) {
     const redArmyBtn = document.getElementById('redArmyAbilityBtn');
     const isMyTurn = isMyTurnState(state);
     const waitText = pendingChoiceWaitText(state);
-    const waitingForOtherBaseSelections = state.game_phase === 'base_selection'
-      && !state.pending_base_choices?.[playerId];
     const stepLabel = phaseLabel === '事件結算' ? '開始行動階段' : phaseLabel === '行動' ? '結束行動' : phaseLabel === '購買' ? '結束回合' : '結束目前步驟';
-    const phaseMetaText = waitingForOtherBaseSelections
-      ? '等待其他玩家選擇根據地'
-      : waitText || (isMyTurn ? `目前：${phaseLabel}｜下一步：${stepLabel}` : `目前：${phaseLabel}｜等待 ${state.current_player} 操作`);
-    setPhaseActionMeta(phaseMetaText);
+    if (inBaseSelection) {
+      setPhaseActionMeta(state.pending_base_choices?.[playerId] ? '請選擇根據地' : '等待其他玩家選擇根據地');
+    } else if (state.winner) {
+      setPhaseActionMeta('遊戲結束');
+    } else if (waitText || !isMyTurn || phaseLabel !== '行動') {
+      setPhaseActionMeta(waitText || (isMyTurn ? `目前：${phaseLabel}｜下一步：${stepLabel}` : `目前：${phaseLabel}｜等待 ${state.current_player} 操作`));
+    }
     if (advanceBtn) {
       advanceBtn.style.display = state.game_phase === 'main' ? 'inline-flex' : 'none';
       advanceBtn.textContent = stepLabel;
@@ -5102,7 +5121,10 @@ async function render(state) {
         if (mode === 'action' && cardIndex !== null && cardActionLegality(cardIndex).playable === false) {
           return cardActionLegality(cardIndex).reason || '目前無法使用這張卡牌。';
         }
-        if (canPlay) return '打出這張手牌';
+        if (canPlay) {
+          const info = cardPresentation(cardName);
+          return mode === 'action' ? `行動：${info?.effect_text || '查看卡面效果'}` : `資源：${handResourceLabel(info)}（牌面值，不含時代加成）`;
+        }
         if (mode === 'action' && REACTION_ONLY_ACTION_CARDS.has(cardName)) {
           return `${cardName}的取消能力只能被動觸發：當其他玩家打出可取消的卡牌時會自動跳出反應視窗。`;
         }
@@ -5124,7 +5146,8 @@ async function render(state) {
         const canPlayAction = canPlayHandCardMode(card, 'action', i);
         const actionDisabledAttr = canPlayAction ? '' : 'disabled aria-disabled="true"';
         const actionTitle = handButtonTitle(card, 'action', canPlayAction, i);
-        const actionLabel = cardActionLegality(i).no_legal_build_town ? '無城鎮可建立' : '行動';
+        const info = cardPresentation(card);
+        const actionLabel = cardActionLegality(i).no_legal_build_town ? '無城鎮可建立' : handActionLabel(card, info);
         // 普通奧援只能當「行動」使用，第一顆按鈕維持「棄置」。紅軍奧援是唯一例外：
         // canonical 明載可作為資源取得 1資金＋1宣傳，因此必須顯示真正的「資源」按鈕。
         const firstButtonHtml = isSupportCard
@@ -5137,14 +5160,14 @@ async function render(state) {
                     ? '使用紅軍奧援作為資源：取得1資金與1宣傳，不執行抽牌效果。'
                     : '棄置這張奧援卡：直接送進棄牌堆，不使用、不獲得任何效果。')
                 : handButtonTitle(card, 'resource', canUseResourceMode);
-              const resourceLabel = isRedSupport ? '資源' : '棄置';
-              return `<button class="hand-card-action-btn" type="button" ${resourceDisabledAttr} title="${escapeHtml(resourceTitle)}" data-card-index="${i}" data-card-name="${cardAttr}" data-card-mode="resource">${resourceLabel}</button>`;
+              const resourceLabel = isRedSupport ? '資金+1 宣傳+1' : '棄置';
+              return `<button class="hand-card-action-btn" type="button" ${resourceDisabledAttr} title="${escapeHtml(resourceTitle)}" data-card-index="${i}" data-card-name="${cardAttr}" data-card-mode="resource" data-resource-use="${isRedSupport ? 'gain' : 'discard'}">${resourceLabel}</button>`;
             })()
           : (() => {
               const canPlayResource = canPlayHandCardMode(card, 'resource');
               const resourceDisabledAttr = canPlayResource ? '' : 'disabled aria-disabled="true"';
               const resourceTitle = handButtonTitle(card, 'resource', canPlayResource);
-              return `<button class="hand-card-action-btn" type="button" ${resourceDisabledAttr} title="${escapeHtml(resourceTitle)}" data-card-index="${i}" data-card-name="${cardAttr}" data-card-mode="resource">資源</button>`;
+              return `<button class="hand-card-action-btn" type="button" ${resourceDisabledAttr} title="${escapeHtml(resourceTitle)}" data-card-index="${i}" data-card-name="${cardAttr}" data-card-mode="resource" data-resource-use="gain">${escapeHtml(handResourceLabel(info))}</button>`;
             })();
         handDiv.innerHTML += `
           <div class='card hand-card ${colorClass}' data-card-name="${cardAttr}" data-card-zone="hand" data-card-index="${i}" data-card-static="false" data-card-variant-index="${variantInfo?.variant_index ?? ''}" onclick="selectCardDetail(event.currentTarget)">
@@ -5207,7 +5230,13 @@ async function render(state) {
         selectedPurchaseIndices.delete(i);
         isSelected = false;
       }
-      const buttonLabel = canSelect ? (isSelected ? '取消選擇' : '選擇卡牌') : '不可選擇';
+      const payment = state.purchase_area_payments?.[i] || purchaseCost;
+      const shortfall = purchaseShortfall(payment, me);
+      const offer = shortfall ? `選入 · 差 ${shortfall}` : '可負擔 · 選入';
+      const soldOut = isStatic && !staticSupply;
+      const reason = isDisruptionOnly ? '不可買 · 效果限定' : soldOut ? '已售完'
+        : !isMyPurchaseTurn ? '等輪到你再選' : hasMyPendingChoice ? '先完成選擇' : '尚未開放購買';
+      const buttonLabel = canSelect ? (isSelected ? '取消選擇' : offer) : reason;
       const remainingHtml = isStatic
         ? `<span class="purchase-card-remaining">剩 ${escapeHtml(staticSupply ?? 0)}</span>`
         : '';
@@ -5217,7 +5246,7 @@ async function render(state) {
             ${renderCardFace(card, 'purchase', isStatic, true, isStatic ? staticSupply : null, variantInfo)}
             <span class="purchase-card-selected-overlay" aria-hidden="true"></span>
           </div>
-          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}" type="button" data-purchase-index="${i}" aria-label="${escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
+          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}${isDisruptionOnly || soldOut ? ' purchase-blocked' : ''}" type="button" data-purchase-index="${i}" data-offer="${escapeHtml(offer)}" aria-label="${escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
             <span class="purchase-card-select-label">${buttonLabel}</span>
             ${remainingHtml}
           </button>

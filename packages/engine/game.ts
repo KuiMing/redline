@@ -5231,8 +5231,12 @@ export class Game extends CardPlayMixin {
 
   /** Never use the diagnostic view (state(null)) on a player connection. */
   project(playerId: string) {
-    if (!this.players.some((player) => player.id === playerId)) throw new Error("Unknown player");
-    const view = this.state(playerId);
+    const viewer = this.players.find((player) => player.id === playerId);
+    if (!viewer) throw new Error("Unknown player");
+    const view = {
+      ...this.state(playerId),
+      victory_progress: this.victory_engine.victory_progress(viewer, this),
+    };
     const choice = view.pending_choice;
     if (choice && choice.player_id !== playerId) {
       choice.cards = [];

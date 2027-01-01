@@ -94,6 +94,65 @@ test("eight-card hand scrolls both ways and keeps the late duplicate through red
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", async () => {
+  const { page, sends, me, errors } = await deal(browser, server.url, ["樂捐者", "追隨者"]);
+  const resource = page.locator(`${handCard(0)} [data-card-mode="resource"]`);
+  expect(await resource.innerText()).toBe("資金+1");
+  expect(await page.innerText(`${handCard(0)} [data-card-mode="action"]`)).toContain("無效果");
+  const select = (name: string) => page.locator(`.purchase-card-item:has([data-card-name="${name}"]) button`);
+  for (const name of ["分神", "內鬥"]) {
+    expect(await select(name).isDisabled()).toBe(true);
+    expect(await select(name).innerText()).toContain("效果限定");
+    expect(await select(name).evaluate(el => el.classList.contains("purchase-blocked"))).toBe(true);
+  }
+  await select("資本家").click();
+  await select("資助者").click();
+  expect(await page.innerText("#purchaseSelectionSummary")).toContain("還差 1資金");
+  expect(await page.innerText("#phaseActionMeta")).toContain("還差 1資金");
+  expect(await page.isDisabled("#openPurchaseConfirmBtn")).toBe(true);
+  await page.click("#advanceStepBtn");
+  expect(await page.innerText("#lrConfirmInfo")).toContain("資本家、資助者");
+  expect(await page.innerText("#lrConfirmInfo")).toContain("資金 4");
+  await page.click("#lrConfirmCancelBtn");
+  expect(sends).toHaveLength(0);
+  await resource.click();
+  await revision(page, 1);
+  expect(await page.innerText("#phaseActionMeta")).toContain("資源足夠");
+  await page.click("#openPurchaseConfirmBtn");
+  expect(await page.innerText("#purchaseConfirmModal")).toContain("棄牌堆");
+  await page.click("#purchaseConfirmModal .modal-cancel-btn");
+  expect(await page.isVisible("#purchaseReceipt")).toBe(false);
+  await page.click("#openPurchaseConfirmBtn");
+  await page.click("#confirmPurchaseBtn");
+  await revision(page, 2);
+  const summary = await page.innerText("#purchaseSelectionSummary");
+  expect(summary).toContain("資本家、資助者");
+  expect(summary).toContain("5 資金 ＋ 3 宣傳 → 棄牌堆");
+  expect(me().resources).toEqual({ money: 0, propaganda: 0 });
+  expect(me().deck.discard_pile.map(c => c.name)).toEqual(["樂捐者", "資本家", "資助者"]);
+  await page.click("#purchaseReceipt");
+  expect(await page.innerText("#unavailableActionMessage")).toContain("資本家、資助者");
+  await page.click("#closeUnavailableActionModalIcon");
+  await page.click("#advanceStepBtn");
+  expect(await page.isVisible("#lrConfirmModal")).toBe(false);
+  await revision(page, 3);
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("rejected payment does not create a receipt or move a card", async () => {
+  const { page, me, errors } = await deal(browser, server.url, ["追隨者"]);
+  await page.click('.purchase-card-item:has([data-card-name="宣傳家"]) button');
+  await page.click("#openPurchaseConfirmBtn");
+  // The browser still has the original balance; the authoritative seat can no longer afford the card.
+  me().resources = { money: 0, propaganda: 0 };
+  await page.click("#confirmPurchaseBtn");
+  await page.waitForFunction(() => !!window.lastGameState.error);
+  expect(await page.isVisible("#purchaseReceipt")).toBe(false);
+  expect(await page.innerText("#purchaseSelectionSummary")).not.toContain("已購買");
+  expect(me().deck.discard_pile).toEqual([]);
+  expect(errors).toEqual([]);
+}, 30_000);
+
 test("purchase focus keeps the hint above play, B selects, Y previews the purchase and R changes sections", async () => {
   const { page, press, sends, errors } = await deal(browser, server.url, ["宣傳家"]);
   expect(await page.locator("#gameTabs > .game-tab").allTextContents())
@@ -187,7 +246,7 @@ test("Red Army aid X takes the resource path, never the discard confirmation", a
   const { page, press, sends, me, errors } = await deal(browser, server.url, ["紅軍奧援", "資助者"]);
   const aid = me().hand[0];
   const { money, propaganda } = me().resources;
-  expect(await page.innerText(`${handCard(0)} [data-card-mode="resource"]`)).toBe("資源");
+  expect(await page.innerText(`${handCard(0)} [data-card-mode="resource"]`)).toBe("資金+1 宣傳+1");
   const hint = await page.innerText("#padHint");
   expect(hint).toContain("X 資源");
   expect(hint).not.toContain("棄置");

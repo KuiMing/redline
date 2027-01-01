@@ -193,20 +193,28 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
         const value = JSON.stringify(view);
         outbox.push(() => send(socket, value));
       };
-      const sender = this.reattach(session, input, buffer);
-      if (session.deadline && session.deadline.at <= now) session.fire(session.deadline);
+      const { sender, live } = this.reattach(session, input, buffer);
+      // A chat wake only reattaches authenticated sockets. Leave holds, due
+      // decisions and the committed snapshot to close, alarm or game events.
+      const chat = input.kind === "message" && input.value.action === "chat";
+      if (!chat) {
+        session.reconcile(live);
+        if (session.deadline && session.deadline.at <= now) session.fire(session.deadline);
+      }
       if (input.kind === "message") {
         if (sender) sender.message(input.value);
         else input.socket.close(1008);
       } else if (input.kind === "connect") {
         response = this.acceptSeat(session, input.request, save, buffer);
       }
-      const previous = save.session;
-      save.session = session.save();
-      changed ||=
-        previous.revision !== session.revision ||
-        JSON.stringify(previous.holds) !== JSON.stringify(save.session.holds) ||
-        JSON.stringify(previous.deadline) !== JSON.stringify(save.session.deadline);
+      if (!chat) {
+        const previous = save.session;
+        save.session = session.save();
+        changed ||=
+          previous.revision !== session.revision ||
+          JSON.stringify(previous.holds) !== JSON.stringify(save.session.holds) ||
+          JSON.stringify(previous.deadline) !== JSON.stringify(save.session.deadline);
+      }
     }
     if (changed) {
       save.revision++;
@@ -237,8 +245,7 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
       live.add(tag.connection);
       if (input.kind === "message" && socket === input.socket) sender = client;
     }
-    session.reconcile(live);
-    return sender;
+    return { sender, live };
   }
 
   private acceptSeat(session: Session, request: Request, save: RoomSave, buffer: BufferView) {

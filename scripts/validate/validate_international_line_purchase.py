@@ -88,7 +88,7 @@ def main():
         add_check(
             checks,
             "selection_summary_uses_three_money_and_two_propaganda",
-            summary == "已選 1 張｜合計 3 資金 ＋ 2 宣傳" and buy_enabled,
+            summary == "已選 1 張｜合計 3 資金 ＋ 2 宣傳｜可以購買" and buy_enabled,
             {"summary": summary, "buy_enabled": buy_enabled, "screenshot": str(selected_shot.relative_to(BASE))},
         )
 

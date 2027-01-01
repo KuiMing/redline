@@ -52,7 +52,7 @@ def main():
         page.screenshot(path=str(shot1), full_page=True)
         checks.append({
             'name': 'elite_defection_event_visible_at_action_start',
-            'passed': initial.get('turn_phase') == 'action' and (initial.get('current_event') or {}).get('name') == '紅軍權貴出逃' and ('紅軍權貴出逃' in panel_text or '紅軍權貴出逃' in panel_html) and action_text == '結束行動階段',
+            'passed': initial.get('turn_phase') == 'action' and (initial.get('current_event') or {}).get('name') == '紅軍權貴出逃' and ('紅軍權貴出逃' in panel_text or '紅軍權貴出逃' in panel_html) and action_text == '結束行動',
             'details': {'turn_phase': initial.get('turn_phase'), 'event': initial.get('current_event'), 'panel_text': panel_text, 'advance_text': action_text},
         })
 

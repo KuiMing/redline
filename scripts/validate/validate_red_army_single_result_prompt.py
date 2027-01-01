@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser proof: 紅軍四種公開結果只使用中央提示，不疊加其他玩家動態。"""
+"""Browser proof: 紅軍四種公開結果只顯示一個提示視窗，時間軸不重播。"""
 from __future__ import annotations
 
 import json
@@ -44,8 +44,8 @@ def main() -> None:
               modalDisplay: getComputedStyle(document.getElementById('unavailableActionModal')).display,
               modalTitle: document.getElementById('unavailableActionTitle').textContent,
               modalMessage: document.getElementById('unavailableActionMessage').textContent,
-              peerDisplay: getComputedStyle(document.getElementById('peerActionNotice')).display,
-              peerMinimized: document.getElementById('peerActionNotice').classList.contains('peer-action-notice-minimized'),
+              visibleDialogs: [...document.querySelectorAll('.modal-overlay')].filter(el => el.getClientRects().length).map(el => el.id),
+              activity: [...document.querySelectorAll('#timelineLog > [data-kind="activity"] > div')].map(el => el.textContent),
             })"""
         )
 
@@ -101,13 +101,13 @@ def main() -> None:
                 observer_state,
             )
             record(
-                f"{action_name}_observer_has_exactly_one_result_surface",
-                observer_state["modalDisplay"] == "flex" and observer_state["peerDisplay"] == "none",
+                f"{action_name}_observer_has_exactly_one_result_dialog",
+                observer_state["visibleDialogs"] == ["unavailableActionModal"] and observer.locator("#roomTimeline").is_visible(),
                 observer_state,
             )
             record(
                 f"{action_name}_actor_has_no_redundant_result_surface",
-                actor_state["modalDisplay"] == "none" and actor_state["peerDisplay"] == "none",
+                not actor_state["visibleDialogs"] and not actor_state["activity"],
                 actor_state,
             )
 
@@ -137,8 +137,10 @@ def main() -> None:
             observer.wait_for_timeout(400)
             no_replay = prompt_state(observer)
             record(
-                f"{action_name}_suppressed_log_does_not_replay_after_next_handoff",
-                no_replay["peerDisplay"] == "none",
+                f"{action_name}_result_does_not_replay_after_next_handoff",
+                no_replay["modalDisplay"] == "none"
+                and [row for row in no_replay["activity"] if action_name in row]
+                == [row for row in observer_state["activity"] if action_name in row],
                 no_replay,
             )
 

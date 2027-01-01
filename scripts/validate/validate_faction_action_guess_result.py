@@ -95,9 +95,10 @@ def check_static_result_text():
         'guess_text': '猜${guessText}' in app_js,
         'reward_text': "獲得 ${rewardParts.join('、')}" in app_js,
         'shared_reveal_result_actions': "const SHARED_REVEAL_RESULT_ACTION_NAMES = new Set(['立場試探', '賭徒耳語', '民族祭儀']);" in app_js,
-        'shared_result_uses_prompt_modal': 'showActionMessageModal(`${result.name}結果`, message);' in app_js,
-        'shared_result_suppresses_inline_result': 'result.unavailable || isSharedRevealResult' in app_js,
-        'shared_result_suppresses_duplicate_peer_notice': 'SHARED_REVEAL_RESULT_ACTION_NAMES.has(sharedResultName)' in app_js,
+        'shared_result_uses_prompt_modal': '...SHARED_REVEAL_RESULT_ACTION_NAMES,' in app_js
+            and 'showActionMessageModal(title, message);' in app_js,
+        'shared_result_suppresses_inline_result': 'result.unavailable || usesSharedResultModal' in app_js,
+        'shared_result_has_no_second_popup': 'renderPeerActionNotice' not in app_js,
         'placeholder_mentions_shared_prompt': '以提示視窗向所有玩家公開猜測、翻牌與資源結果。' in app_js,
     }
     return {

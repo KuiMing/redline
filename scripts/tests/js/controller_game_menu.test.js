@@ -272,7 +272,7 @@ test('modal scopes: B = 返回遊戲 / 返回遊戲選單, default focus, and th
   assert.deepEqual(confirm.cancel, ['#gameMenuConfirmCancelBtn']);
   assert.equal(confirm.initial, '#gameMenuConfirmOkBtn');
   assert.equal(C.resolveModalScope([C.GAME_MENU_MODAL_ID, C.GAME_MENU_CONFIRM_ID]).id, C.GAME_MENU_CONFIRM_ID);
-  for (const other of ['choiceModal', 'peerActionNotice', 'eventRevealModal', 'victoryModal', 'factionPicker', 'cardPreviewModal']) {
+  for (const other of ['choiceModal', 'unavailableActionModal', 'eventRevealModal', 'victoryModal', 'factionPicker', 'cardPreviewModal']) {
     assert.equal(C.resolveModalScope([other, C.GAME_MENU_MODAL_ID]).id, C.GAME_MENU_MODAL_ID, other);
   }
   // 既有危險確認單／SL 聚焦選單的順位不變（它們只能由選單內被吞掉的鍵開啟）
@@ -325,19 +325,18 @@ test('index.html: the layers exist, the nav button is the game menu (no old help
   assert.ok(html.includes('配樂音量'));
   assert.ok(!html.includes('joyconHelpBtn'));
   const tag = 'joycon-first-command-help-20261101';
-  for (const f of ['controller_core.js', 'living_room_core.js', 'controller_living_room.js', 'game_music.js']) {
+  for (const f of ['living_room_core.js', 'game_music.js']) {
     assert.ok(html.includes(`/static/${f}?v=${tag}`), f);
   }
   assert.ok(html.includes('/static/hotseat_core.js?v=player-progress-1'));
-  for (const f of ['app.js', 'style.css']) {
-    assert.ok(html.includes(`/static/${f}?v=faction-status-1`), f);
+  for (const f of ['app.js', 'style.css', 'room_timeline.css', 'room_timeline.js',
+    'controller_core.js', 'controller_ui.js', 'controller_living_room.js']) {
+    assert.ok(html.includes(`/static/${f}?v=command-center-1`), f);
   }
   for (const f of ['hotseat_ui.js', 'room_directory.js']) {
     assert.ok(html.includes(`/static/${f}?v=room-seats-1`), f);
   }
-  for (const f of ['controller_ui.js', 'start_flow_ui.js']) {
-    assert.ok(html.includes(`/static/${f}?v=game-port-2`), f);
-  }
+  assert.ok(html.includes('/static/start_flow_ui.js?v=game-port-2'));
   assert.ok(fs.existsSync(path.join(ROOT, 'static', 'audio', 'redline-theme.m4a')));
   assert.ok(!/https?:\/\/[^"']*\.(m4a|mp3|ogg|wav)/i.test(html), 'no remote audio');
 });

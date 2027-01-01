@@ -58,6 +58,23 @@ async def test_send_action_raises_when_connection_closes_mid_wait_instead_of_ret
 
 
 @pytest.mark.anyio
+async def test_chat_cannot_acknowledge_a_pending_game_action():
+    client = RedlineClient(base_url="http://127.0.0.1:1")
+    session = _install_session(client, "g1", "p1")
+
+    async def frames():
+        yield '{"type":"chat","player_id":"p2","name":"Guest","text":"hello"}'
+        assert session.revision == 0
+        assert session.latest_error is None
+        yield '{"turn":2,"game_phase":"main"}'
+
+    session.ws = frames()
+    await client._read_loop(session)
+    assert session.revision == 1
+    assert session.latest_state["turn"] == 2
+
+
+@pytest.mark.anyio
 async def test_send_action_returns_fresh_state_when_reader_delivers_it():
     client = RedlineClient(base_url="http://127.0.0.1:1")
     session = _install_session(client, "g1", "p1")

@@ -8,6 +8,10 @@ WAN_EXPANSION_TOWNS = frozenset({
 })
 
 
+SURVIVAL_ROUNDS = 20
+TAIWAN_OVERRIDE_TARGET = 14
+
+
 class VictoryEngine:
     def __init__(self, factions_data):
         self.factions = {f['id']: f for f in factions_data}
@@ -26,55 +30,71 @@ class VictoryEngine:
                 return True, winner
 
         # 2. Red Army default survival (turn 20 rule)
-        if game.turn > 20:
+        if game.turn > SURVIVAL_ROUNDS:
             red_player = next((p for p in game.players if p.faction_id == "red_army"), None)
             if red_player:
                 return True, "red_army"
 
         return False, None
 
-    def _check_player_conditions(self, player, game):
-        faction = self.factions.get(player.faction_id)
-        if not faction:
-            return False, None
-
-        conditions = faction.get("win_conditions", [])
-        met_conditions = 0
-
-        for cond in conditions:
-            cond_type = cond.get("type")
-
-            if cond_type == "count_only":
-                if self._count_scope(player, cond.get("scope", "牆內"), game) >= cond.get("count", 0):
-                    met_conditions += 1
-
-            elif cond_type == "count_and_required":
-                required = set(cond.get("required_locations", []))
-                any_of_groups = cond.get("required_any_of") or []
-                if (self._count_scope(player, cond.get("scope", "牆內"), game) >= cond.get("count", 0)
-                        and all(game._shared_org_count(player, town) > 0 for town in required)
-                        and all(any(game._shared_org_count(player, town) > 0 for town in group) for group in any_of_groups)):
-                    met_conditions += 1
-
-            elif cond_type == "map_specific_count":
-                # Simplified: treat as count_only in current map
-                if player.total_organizations() >= cond.get("count", 0):
-                    met_conditions += 1
-
-            elif cond_type == "taiwan_override":
-                if player.faction_id == "red_army" and self._taiwan_faction_present(game):
-                    if self._count_taiwan_orgs(player, game) >= 14:
-                        return True, "red_army"
-
-            elif cond_type == "default_survival":
-                # handled globally above
+    def _organization_goals(self, player, game):
+        """Share counts and gates with the view; survival is a separate fallback."""
+        faction = self.factions.get(player.faction_id) or {}
+        for cond in faction.get("win_conditions", []):
+            kind = cond.get("type")
+            scope = cond.get("scope", "牆內")
+            target = cond.get("count", 0)
+            groups = []
+            if kind in ("count_only", "count_and_required"):
+                current = self._count_scope(player, scope, game)
+                if kind == "count_and_required":
+                    groups = [[town] for town in cond.get("required_locations", [])]
+                    groups.extend(cond.get("required_any_of") or [])
+            elif kind == "map_specific_count":
+                scope = "全圖"
+                current = player.total_organizations()
+            elif kind == "taiwan_override" and player.faction_id == "red_army" and self._taiwan_faction_present(game):
+                scope = "臺灣"
+                target = TAIWAN_OVERRIDE_TARGET
+                current = self._count_taiwan_orgs(player, game)
+            else:
                 continue
+            requirements = [
+                (towns, any(game._shared_org_count(player, town) > 0 for town in towns))
+                for towns in groups
+            ]
+            yield kind, scope, current, target, requirements
 
-        # 勝利：達成任一條件即獲勝
-        if conditions and met_conditions >= 1:
-            return True, player.name
+    def _check_player_conditions(self, player, game):
+        met = False
+        for kind, _, current, target, requirements in self._organization_goals(player, game):
+            if current >= target and all(ok for _, ok in requirements):
+                if kind == "taiwan_override":
+                    return True, "red_army"
+                met = True
+        return met, player.name if met else None
 
-        return False, None
+    def victory_progress(self, player, game):
+        progress = []
+        if player.faction_id == "red_army":
+            # The turn counter can advance before mandatory era choices and the victory check.
+            unsettled = game._era_turn_preincremented or (game.winner and game.winner != "red_army")
+            progress.append({
+                "type": "default_survival",
+                "label": "無人達標的回合",
+                "current": max(0, game.turn - 1 - (1 if unsettled else 0)),
+                "target": SURVIVAL_ROUNDS,
+                "requirements": [],
+            })
+        for kind, scope, current, target, requirements in self._organization_goals(player, game):
+            progress.append({
+                "type": kind,
+                "label": f"{scope}組織",
+                "current": current,
+                "target": target,
+                "requirements": [{"label": "或".join(towns), "met": met} for towns, met in requirements],
+            })
+        return progress
 
     def condition_progress(self, player, game):
         """回傳玩家對自身陣營勝利條件的最高達成比例（0.0~1.0+）。

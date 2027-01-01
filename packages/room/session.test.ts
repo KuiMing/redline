@@ -151,6 +151,34 @@ it("commits once across same-seat connections, rolls back invalid moves and reje
   expect(next()).toBeNull();
 });
 
+it("relays only seat-authored chat to live sockets in this room without touching a pending choice", () => {
+  const { room, connect, next } = fixture();
+  const actor = connect("a");
+  actor.message(play);
+  const responder = connect("b");
+  const sender = connect("c");
+  const secondTab = connect("c");
+  const closed = connect("c");
+  const otherRoom = fixture().connect("c");
+  closed.close();
+  const before = room.save();
+  expect(next()?.kind).toBe("reaction");
+
+  closed.message({ action: "chat", text: "stale" });
+  sender.message({ action: "chat" });
+  for (const text of [null, 1, false, {}, ["x"], "", " \t　", "\ud800", "🙂".repeat(241)]) {
+    sender.message({ action: "chat", text });
+  }
+  const text = "🙂".repeat(240);
+  sender.message({ action: "chat", text: `  ${text}\n`, player_id: "a", name: "Actor", hand: ["secret"] });
+  const frame = { type: "chat", player_id: "c", name: "Chris", text };
+  expect(actor.messages.slice(2)).toEqual([frame]);
+  for (const peer of [responder, sender, secondTab]) expect(peer.messages.slice(1)).toEqual([frame]);
+  for (const peer of [closed, otherRoom, connect("c")]) expect(peer.messages).toHaveLength(1);
+  expect(room.save()).toStrictEqual(before);
+  expect(next()).toBe(before.deadline);
+});
+
 it("keeps choices private and gives each responder a fresh 10 seconds; no stale or double settlement", () => {
   const { room, connect, next, fire } = fixture();
   const actor = connect("a"),

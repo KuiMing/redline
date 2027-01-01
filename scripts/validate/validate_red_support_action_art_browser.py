@@ -100,8 +100,8 @@ def main() -> None:
         record(
             "red_support_keeps_resource_and_action_modes",
             metrics["buttons"] == [
-                {"text": "資源", "mode": "resource"},
-                {"text": "行動", "mode": "action"},
+                {"text": "資金+1 宣傳+1", "mode": "resource"},
+                {"text": "抽牌", "mode": "action"},
             ],
             metrics["buttons"],
         )

@@ -71,10 +71,9 @@ def main() -> None:
             raise AssertionError(triggered)
         for page in (red_page, owner_page, observer_page):
             page.wait_for_function("window.lastGameState?.action_log?.length === 1", timeout=15000)
-        red_page.wait_for_function("getComputedStyle(document.getElementById('peerActionNotice')).display === 'flex'", timeout=10000)
-        observer_page.wait_for_function("getComputedStyle(document.getElementById('peerActionNotice')).display === 'flex'", timeout=10000)
-        red_page.wait_for_timeout(400)
-        observer_page.wait_for_timeout(400)
+        activity = '#timelineLog > [data-kind="activity"]'
+        for page in (red_page, observer_page):
+            page.locator(activity).wait_for(state="visible", timeout=10000)
 
         red_state = red_page.evaluate("window.lastGameState")
         owner_state = owner_page.evaluate("window.lastGameState")
@@ -99,23 +98,21 @@ def main() -> None:
             {"observer_log": observer_log},
         )
 
-        red_notice = red_page.locator("#peerActionNoticeText").inner_text()
-        observer_notice = observer_page.locator("#peerActionNoticeText").inner_text()
-        owner_notice_display = owner_page.locator("#peerActionNotice").evaluate("element => getComputedStyle(element).display")
+        for role, page in (("red_army", red_page), ("third_player", observer_page)):
+            row = page.locator(activity)
+            actor = row.locator("b").inner_text()
+            body = row.locator(":scope > div").inner_text()
+            public_activity = row.inner_text()
+            record(
+                f"{role}_activity_shows_actor_and_draw_count_without_card_names",
+                actor.endswith("哈薩克") and body == PUBLIC_TEXT.removeprefix("哈薩克 ")
+                and all(name not in public_activity for name in PRIVATE_NAMES),
+                {"actor": actor, "body": body},
+            )
         record(
-            "red_army_peer_notice_does_not_leak_card_names",
-            PUBLIC_TEXT in red_notice and all(name not in red_notice for name in PRIVATE_NAMES),
-            {"notice": red_notice},
-        )
-        record(
-            "third_player_peer_notice_does_not_leak_card_names",
-            PUBLIC_TEXT in observer_notice and all(name not in observer_notice for name in PRIVATE_NAMES),
-            {"notice": observer_notice},
-        )
-        record(
-            "drawing_players_own_turn_has_no_peer_overlay",
-            owner_notice_display == "none",
-            {"display": owner_notice_display},
+            "drawing_player_has_no_self_activity",
+            owner_page.locator(activity).count() == 0,
+            {"activity": owner_page.locator(activity).all_text_contents()},
         )
 
         red_kazakh_hand = projected_player(red_state, "哈薩克").get("hand", [])

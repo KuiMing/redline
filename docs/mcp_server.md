@@ -372,8 +372,13 @@ routes (`server/lobby_routes.py`) and the single WebSocket endpoint
 (`server/main.py`'s `/ws/{game_id}/{player_id}`). In particular:
 
 - **Reading state** doesn't need a new HTTP "get current state" endpoint:
-  the WebSocket already pushes a fresh, viewer-scoped `Game.state(player_id)`
-  on connect and after every action. The MCP server keeps one live
+  the WebSocket pushes a fresh, viewer-scoped `Game.project(player_id)`
+  on connect and after gameplay actions. The view includes the seat's
+  `victory_progress` (alternative goals with current counts, targets, and
+  required locations). A browser can also send `{"action":"chat","text":"…"}`.
+  The room relays `{"type":"chat","player_id":"…","name":"…","text":"…"}`
+  to connected seats without changing game state. The MCP client ignores
+  these frames; they are not action acknowledgements. The MCP server keeps one live
   connection per `(game_id, player_id)` it has touched and caches the latest
   pushed state; `get_state` returns that cache (connecting lazily first, if
   needed).

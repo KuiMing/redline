@@ -36,6 +36,7 @@ from server.lobby_routes import (
     set_ready,
     start_game,
     router as lobby_router,
+    _player_token_valid,
     _required_faction_for_player,
 )
 from server.map_data_routes import (
@@ -51,7 +52,7 @@ from server.test_routes.runtime import GameSetupRuntime
 import mimetypes
 import os
 import asyncio
-import secrets
+import re
 
 ENABLE_TEST_ROUTES = os.getenv("ENABLE_TEST_ROUTES", "false").strip().lower() in (
     "1",
@@ -73,7 +74,7 @@ reaction_timeout_tasks = {}
 
 def _player_ws_state(game, player_id):
     """Identify the active seat without changing the replay snapshot format."""
-    return {**game.state(player_id), "current_player_id": game.current_player().id}
+    return {**game.project(player_id), "current_player_id": game.current_player().id}
 
 
 async def broadcast_game_state(game_id, game, last_action_result=None):
@@ -82,6 +83,12 @@ async def broadcast_game_state(game_id, game, last_action_result=None):
         state = _player_ws_state(game, pid)
         if last_action_result and not last_action_result.get("pending_choice"):
             state["last_action_result"] = last_action_result
+        elif last_action_result and last_action_result.get("purchased_cards") and pid == game.current_player().id:
+            state["last_action_result"] = {
+                "success": True,
+                "purchased_cards": last_action_result["purchased_cards"],
+                "payment": last_action_result["payment"],
+            }
         for ws in list(sockets):
             try:
                 await ws.send_json(state)
@@ -269,43 +276,58 @@ def _ws_action_error_message(result):
     return None
 
 
+async def _relay_chat(game_id, sender, text):
+    if not isinstance(text, str):
+        return
+    text = text.strip()
+    if not text or len(text) > 240 or re.search(r"[\ud800-\udfff]", text):
+        return
+    frame = {"type": "chat", "player_id": sender.id, "name": sender.name, "text": text}
+    for pid, sockets in list(manager.connections.get(game_id, {}).items()):
+        for peer in list(sockets):
+            try:
+                await peer.send_json(frame)
+            except Exception:
+                manager.remove_connection(game_id, pid, peer)
+
+
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
     supplied_token = websocket.headers.get("sec-websocket-protocol", "").split(",", 1)[0].strip()
     await websocket.accept(subprotocol=supplied_token or None)
 
-    game_for_seat_check = manager.get_game(game_id)
-    if game_for_seat_check is not None and player_id == getattr(
-        game_for_seat_check, "ai_red_army_player_id", None
-    ):
+    game = manager.get_game(game_id)
+    if game is not None and player_id == getattr(game, "ai_red_army_player_id", None):
         await websocket.send_json({"error": "This seat is AI-controlled and cannot be connected to"})
         await websocket.close(code=1008)
         return
 
-    credential = lobby_player_credentials.get(game_id, {}).get(player_id)
-    if credential:
-        if not supplied_token or not secrets.compare_digest(
-            supplied_token, str(credential.get("resume_token") or "")
-        ):
-            await websocket.send_json({"error": "Resume authentication failed"})
-            await websocket.close(code=1008)
-            return
-
-    manager.register_connection(game_id, player_id, websocket)
-
-    game = manager.get_game(game_id)
-
+    # Test setups can create games without lobby credentials. They retain
+    # gameplay access, but only authenticated seats can use room chat.
+    authenticated = _player_token_valid(game_id, player_id, {"resume_token": supplied_token})
+    if game_id in lobby_player_credentials and not authenticated:
+        await websocket.send_json({"error": "Resume authentication failed"})
+        await websocket.close(code=1008)
+        return
     if not game:
         await websocket.send_json({"error": "Game not ready"})
         return
-
-    # Send initial state
-    await websocket.send_json(_player_ws_state(game, player_id))
+    player = next((p for p in game.players if p.id == player_id), None)
+    if player is None or not manager.register_connection(game_id, player_id, websocket):
+        await websocket.send_json({"error": "Resume authentication failed"})
+        await websocket.close(code=1008)
+        return
 
     try:
+        await websocket.send_json(_player_ws_state(game, player_id))
         while True:
             data = await websocket.receive_json()
             action = data.get("action")
+
+            if action == "chat":
+                if authenticated and websocket in manager.connections.get(game_id, {}).get(player_id, ()):
+                    await _relay_chat(game_id, player, data.get("text"))
+                continue
 
             if action == "set_base":
                 result = game.set_base_choice(player_id, data.get("town"), data.get("label"))

@@ -461,14 +461,22 @@ def play_action_phase(page, state, trace):
     if try_buy(page, state, trace):
         return
 
-    if click_first_enabled(page, "#advanceStepBtn:visible:not([disabled])"):
+    if click_advance(page):
         trace.append({"step": "advance_from_action_ui", "turn": turn, "player": name})
         return
 
 
+def click_advance(page):
+    if not click_first_enabled(page, "#advanceStepBtn:visible:not([disabled])"):
+        return False
+    if page.locator("#lrConfirmModal").is_visible():
+        page.locator("#lrConfirmOkBtn").click()
+    return True
+
+
 def advance_phase(page, state, trace):
     state_summary = summarize_state(state) or {}
-    if click_first_enabled(page, "#advanceStepBtn:visible:not([disabled])"):
+    if click_advance(page):
         trace.append({"step": "advance_phase_ui", **state_summary})
         return True
     trace.append({"step": "advance_button_unavailable", **state_summary})

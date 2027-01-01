@@ -303,7 +303,8 @@ class RedlineClient:
                     payload = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
-                if not isinstance(payload, dict):
+                # A room chat frame is not a response to a pending game action.
+                if not isinstance(payload, dict) or payload.get("type") == "chat":
                     continue
                 if "turn" in payload:
                     session.latest_state = payload

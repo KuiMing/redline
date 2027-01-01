@@ -109,15 +109,15 @@ def main() -> None:
             and reaction_state.get("pending_choice", {}).get("played_card_name") == "印度奧援",
             reaction_state.get("pending_choice"),
         )
-        overlay_display = red_page.locator("#peerActionNotice").evaluate("element => getComputedStyle(element).display")
-        record(
-            "reaction_choice_is_not_blocked_by_peer_action_notice",
-            overlay_display == "none",
-            {"peer_action_notice_display": overlay_display},
-        )
-        decline = red_page.get_by_role("button", name="不取消", exact=True)
+        decline = red_page.locator("#choiceModal .reaction-choice-no")
         decline.wait_for(state="visible", timeout=10000)
-        decline.click()
+        activity = red_page.locator('#timelineLog > [data-kind="activity"]')
+        record(
+            "reaction_choice_is_actionable_with_room_activity",
+            activity.first.is_visible() and decline.is_enabled(),
+            {"activity": activity.all_inner_texts()},
+        )
+        decline.click(timeout=5000)
 
         player_page.wait_for_function(
             """([playerId, redId]) => {

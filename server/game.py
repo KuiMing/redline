@@ -4637,6 +4637,16 @@ class Game(CardPlayMixin):
             ]
         }
 
+    def project(self, viewer_player_id):
+        """Add seat-only details to the socket view, not to replay state."""
+        if viewer_player_id is None:
+            raise ValueError("Missing viewer")
+        view = self.state(viewer_player_id)
+        viewer = next((p for p in self.players if p.id == viewer_player_id), None)
+        if viewer is not None:
+            view["victory_progress"] = self.victory_engine.victory_progress(viewer, self)
+        return view
+
     def state(self, viewer_player_id=None):
         town_control, shared_access = self._project_map_control()
         viewer_player = next(

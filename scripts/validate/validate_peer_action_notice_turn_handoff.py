@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser proof for peer-action notice localization, handoff, and capped-log longevity."""
+"""Browser proof for room activity localization, handoff, and capped-log longevity."""
 
 from __future__ import annotations
 
@@ -44,45 +44,35 @@ def main() -> None:
             f"{BASE_URL}/?game_id={setup['game_id']}&player_id={setup['player_id']}",
             wait_until="networkidle",
         )
-        page.wait_for_function("() => Boolean(window.lastGameState) && typeof renderPeerActionNotice === 'function'")
+        page.wait_for_function("() => window.lastGameState && typeof renderRoomActivity === 'function'")
         page.evaluate(
             """() => {
-                if (typeof closeEventReveal === 'function') closeEventReveal();
+                closeEventReveal();
                 document.getElementById('victoryModal').style.display = 'none';
                 document.getElementById('victoryBadge').style.display = 'none';
-                peerActionNoticeGameId = gameId;
-                peerActionNoticeLogSnapshot = [];
-                peerActionNoticeMinimized = false;
-                peerActionNoticeHasContent = false;
-                closePeerActionNotice();
             }"""
         )
+        page.locator("#timelineCollapse").wait_for(state="visible")
+        rows = page.locator('#timelineLog > [data-kind="activity"]')
 
         players = setup["state"]["players"]
         green = next(player for player in players if player["id"] == setup["player_id"])
         red = next(player for player in players if player["id"] == setup["red_player_id"])
-        peer_state = {
-            "players": players,
-            "current_player": red["name"],
-            "action_log": [f"{red['name']} played 合作談判"],
-        }
-        page.evaluate("state => renderPeerActionNotice(state)", peer_state)
-        opened = page.evaluate(
-            """() => ({
-                display: getComputedStyle(document.getElementById('peerActionNotice')).display,
-                player: document.getElementById('peerActionNoticePlayer').textContent,
-                text: document.getElementById('peerActionNoticeText').textContent,
-                hasImage: Boolean(document.querySelector('#peerActionNoticeArt img')),
-            })"""
-        )
+
+        def render_activity(current, logs, seats=players):
+            page.evaluate("state => renderRoomActivity(state)", {
+                "players": seats, "current_player": current["name"], "action_log": logs,
+            })
+            return rows.locator(":scope > div").all_text_contents()
+
+        logs = [f"{red['name']} played 合作談判"]
+        opened = render_activity(red, logs)
         record(
-            "peer_action_opens_full_notice",
-            opened["display"] == "flex"
-            and red["name"] in opened["player"]
-            and opened["text"] == f"{red['name']} 使用了合作談判"
-            and not any(word in opened["text"].lower() for word in ("played", "triggered", "drew", "gained"))
-            and opened["hasImage"],
-            opened,
+            "peer_action_is_localized_in_the_non_modal_timeline",
+            opened == ["使用了合作談判"]
+            and red["name"] in rows.first.locator("b").inner_text()
+            and rows.first.is_visible() and page.locator("#peerActionNotice").count() == 0,
+            {"activity": opened},
         )
 
         translation_matrix = page.evaluate(
@@ -117,149 +107,79 @@ def main() -> None:
         page.wait_for_timeout(400)
         page.screenshot(path=str(RECORD_DIR / "peer_action_notice_before_turn_handoff.png"))
 
-        page.locator("#peerActionNoticeMinimizeBtn").click()
-        minimized = page.evaluate(
-            """() => ({
-                minimized: document.getElementById('peerActionNotice').classList.contains('peer-action-notice-minimized'),
-                display: getComputedStyle(document.getElementById('peerActionNotice')).display,
-            })"""
-        )
-        record("notice_can_be_minimized_before_handoff", minimized["minimized"] and minimized["display"] == "flex", minimized)
-
-        own_turn_state = {
-            **peer_state,
-            "current_player": green["name"],
-            "action_log": [*peer_state["action_log"], f"{red['name']} 結束回合"],
-        }
-        page.evaluate("state => renderPeerActionNotice(state)", own_turn_state)
-        closed_minimized = page.evaluate(
-            """() => ({
-                display: getComputedStyle(document.getElementById('peerActionNotice')).display,
-                minimized: document.getElementById('peerActionNotice').classList.contains('peer-action-notice-minimized'),
-                hasContent: peerActionNoticeHasContent,
-                snapshotLength: peerActionNoticeLogSnapshot.length,
-            })"""
-        )
+        page.locator("#timelineCollapse").click()
+        logs += [f"{red['name']} 結束回合", f"{green['name']} played 追隨者"]
+        handoff = render_activity(green, logs)
         record(
-            "own_turn_closes_minimized_notice_and_consumes_log",
-            closed_minimized["display"] == "none"
-            and not closed_minimized["minimized"]
-            and not closed_minimized["hasContent"]
-            and closed_minimized["snapshotLength"] == 2,
-            closed_minimized,
+            "handoff_retains_peer_actions_without_expanding_or_echoing_own_play",
+            page.locator("#timelineExpand").is_visible() and not rows.first.is_visible()
+            and handoff == [*opened, "結束回合"],
+            {"activity": handoff},
+        )
+        page.locator("#timelineExpand").click()
+        replay = render_activity(red, logs)
+        record(
+            "expansion_and_turn_change_do_not_replay_activity",
+            rows.first.is_visible() and replay == handoff,
+            {"activity": replay},
         )
         page.screenshot(path=str(RECORD_DIR / "peer_action_notice_after_turn_handoff.png"))
 
-        page.evaluate("state => renderPeerActionNotice(state)", {**own_turn_state, "current_player": red["name"]})
-        stale_hidden = page.evaluate("() => getComputedStyle(document.getElementById('peerActionNotice')).display")
-        record("consumed_notice_does_not_replay_after_turn_moves_on", stale_hidden == "none", {"display": stale_hidden})
-
-        fresh_peer_state = {
-            **peer_state,
-            "action_log": [*own_turn_state["action_log"], f"{red['name']} 使用了 分神"],
-        }
-        page.evaluate("state => renderPeerActionNotice(state)", fresh_peer_state)
-        fresh_display = page.evaluate("() => getComputedStyle(document.getElementById('peerActionNotice')).display")
-        record("later_fresh_peer_action_still_opens_notice", fresh_display == "flex", {"display": fresh_display})
-
-        page.evaluate("state => renderPeerActionNotice(state)", {**fresh_peer_state, "current_player": green["name"]})
-        full_closed = page.evaluate("() => getComputedStyle(document.getElementById('peerActionNotice')).display")
-        record("own_turn_also_closes_full_size_notice", full_closed == "none", {"display": full_closed})
-
-        capped_window = page.evaluate(
-            """({ players, greenName, redName }) => {
-                const overlay = document.getElementById('peerActionNotice');
-                let logs = Array.from({ length: 100 }, (_, index) => `[Turn ${index + 1}] 系統紀錄 ${index + 1}`);
-                renderPeerActionNotice({ players, current_player: greenName, action_log: logs });
-
-                logs = [...logs.slice(1), `[Turn 101] ${redName} played 分神`];
-                renderPeerActionNotice({ players, current_player: redName, action_log: logs });
-                const firstSlide = {
-                    display: getComputedStyle(overlay).display,
-                    text: document.getElementById('peerActionNoticeText').textContent,
-                    snapshotLength: peerActionNoticeLogSnapshot.length,
-                };
-
-                closePeerActionNotice();
-                renderPeerActionNotice({ players, current_player: redName, action_log: logs });
-                const identicalReplayDisplay = getComputedStyle(overlay).display;
-
-                const misses = [];
-                const texts = [];
-                for (let index = 0; index < 30; index++) {
-                    closePeerActionNotice();
-                    const cardName = index % 2 ? '合作談判' : '分神';
-                    logs = [...logs.slice(1), `[Turn ${102 + index}] ${redName} played ${cardName}`];
-                    renderPeerActionNotice({ players, current_player: redName, action_log: logs });
-                    const display = getComputedStyle(overlay).display;
-                    const text = document.getElementById('peerActionNoticeText').textContent;
-                    if (display !== 'flex') misses.push({ index, display, text });
-                    texts.push(text);
-                }
-                return {
-                    firstSlide,
-                    identicalReplayDisplay,
-                    misses,
-                    finalText: texts.at(-1),
-                    finalSnapshotLength: peerActionNoticeLogSnapshot.length,
-                };
-            }""",
-            {"players": players, "greenName": green["name"], "redName": red["name"]},
+        logs.append(f"{red['name']} played 分神")
+        ambiguous = render_activity(red, logs, [*players, {"id": "other", "name": red["name"]}])
+        record(
+            "ambiguous_actor_is_skipped_and_consumed",
+            ambiguous == handoff and render_activity(red, logs) == handoff,
+            {"activity": ambiguous},
         )
+
+        # The server keeps the latest 100 entries. The length stays constant on every slide.
+        logs = [f"[Turn {index}] 系統紀錄 {index}" for index in range(1, 101)]
+        baseline = render_activity(green, logs)
+        logs = [*logs[1:], f"[Turn 101] {red['name']} played 分神"]
+        first_slide = render_activity(red, logs)
         record(
             "capped_100_entry_log_detects_same_length_sliding_window",
-            capped_window["firstSlide"]["display"] == "flex"
-            and capped_window["firstSlide"]["text"] == f"{red['name']} 使用了分神"
-            and capped_window["firstSlide"]["snapshotLength"] == 100,
-            capped_window["firstSlide"],
+            first_slide == [*baseline, "使用了分神"],
+            {"activity": first_slide},
         )
         record(
-            "identical_capped_log_state_does_not_replay_notice",
-            capped_window["identicalReplayDisplay"] == "none",
-            {"display": capped_window["identicalReplayDisplay"]},
+            "identical_capped_log_state_does_not_replay_activity",
+            render_activity(red, logs) == first_slide,
+            {"rows": rows.count()},
         )
+        misses = []
+        previous = first_slide
+        for index in range(30):
+            card = "合作談判" if index % 2 else "分神"
+            logs = [*logs[1:], f"[Turn {102 + index}] {red['name']} played {card}"]
+            current = render_activity(red, logs)
+            if current != [*previous, f"使用了{card}"]:
+                misses.append(index)
+            previous = current
         record(
-            "peer_notice_survives_30_consecutive_capped_log_slides",
-            not capped_window["misses"]
-            and capped_window["finalSnapshotLength"] == 100
-            and capped_window["finalText"] == f"{red['name']} 使用了合作談判",
-            capped_window,
+            "activity_survives_30_consecutive_capped_log_slides",
+            not misses and page.evaluate("roomActivityLog.length") == 100,
+            {"misses": misses, "rows": rows.count()},
         )
 
         page.set_viewport_size({"width": 390, "height": 844})
-        mobile_state = page.evaluate(
-            """({ players, greenName, redName }) => {
-                const baseline = Array.from({ length: 100 }, (_, index) => `[Turn ${index + 201}] 系統紀錄 ${index + 201}`);
-                renderPeerActionNotice({ players, current_player: greenName, action_log: baseline });
-                const logs = [...baseline.slice(1), `[Turn 301] ${redName} played 合作談判`];
-                renderPeerActionNotice({ players, current_player: redName, action_log: logs });
-                return { snapshotLength: peerActionNoticeLogSnapshot.length };
-            }""",
-            {"players": players, "greenName": green["name"], "redName": red["name"]},
-        )
+        logs = [*logs[1:], f"[Turn 132] {red['name']} played 合作談判"]
+        mobile = render_activity(red, logs)
         page.wait_for_timeout(400)
-        mobile_notice = page.evaluate(
-            """() => {
-                const overlay = document.getElementById('peerActionNotice');
-                const card = overlay.querySelector('.peer-action-notice-card');
-                const image = overlay.querySelector('img');
-                const rect = card.getBoundingClientRect();
-                return {
-                    display: getComputedStyle(overlay).display,
-                    text: document.getElementById('peerActionNoticeText').textContent,
-                    imageLoaded: Boolean(image && image.complete && image.naturalWidth > 0),
-                    withinViewport: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
-                };
+        within_viewport = rows.last.evaluate(
+            """row => {
+                const rect = row.getBoundingClientRect();
+                const log = row.parentElement.getBoundingClientRect();
+                return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+                    && rect.top >= log.top - 1 && rect.bottom <= log.bottom + 1;
             }"""
         )
         record(
-            "mobile_capped_log_notice_is_visible_with_loaded_card_art",
-            mobile_state["snapshotLength"] == 100
-            and mobile_notice["display"] == "flex"
-            and mobile_notice["text"] == f"{red['name']} 使用了合作談判"
-            and mobile_notice["imageLoaded"]
-            and mobile_notice["withinViewport"],
-            {**mobile_state, **mobile_notice},
+            "mobile_capped_log_latest_activity_is_visible",
+            mobile == [*previous, "使用了合作談判"]
+            and rows.last.is_visible() and within_viewport,
+            {"latest": mobile[-1:], "within_viewport": within_viewport},
         )
         page.screenshot(path=str(RECORD_DIR / "peer_action_notice_capped_log_mobile.png"))
 

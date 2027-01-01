@@ -61,6 +61,8 @@ def run_case(browser, screenshot_dir: Path, *, stale_visual_build: bool, recover
     page.wait_for_function("document.getElementById('eventRevealModal')?.style.display === 'none'")
     if recovery_action == "advance":
         page.locator("#advanceStepBtn").click()
+        if page.locator("#lrConfirmModal").is_visible():
+            page.locator("#lrConfirmOkBtn").click()
     else:
         page.evaluate("document.querySelector('iframe').contentWindow.sendDirectBuildAction('曼谷')")
     page.wait_for_function(
@@ -71,6 +73,8 @@ def run_case(browser, screenshot_dir: Path, *, stale_visual_build: bool, recover
     if after_build.get("current_player") != "BEN":
         page.evaluate("closeEventReveal?.()")
         page.locator("#advanceStepBtn").click()
+        if page.locator("#lrConfirmModal").is_visible():
+            page.locator("#lrConfirmOkBtn").click()
     page.wait_for_function(
         "window.lastGameState && window.lastGameState.current_player === 'BEN' && !window.lastGameState.pending_choice",
         timeout=15000,

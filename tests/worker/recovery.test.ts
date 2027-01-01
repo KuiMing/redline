@@ -80,6 +80,27 @@ it("rejects malformed frames and bounds incoming messages across connections for
   expect((await read()).revision).toBe(before.revision);
 }, 15_000);
 
+it("relays chat after hibernation without saving it or interrupting a reaction", async () => {
+  const { connect, worker, host, game_id, read } = await fixture();
+  const actor = await connect();
+  const sender = await connect(host);
+  const secondTab = await connect(host);
+  actor.send(play);
+  const [view, pending] = await Promise.all([actor.next(), sender.next(), secondTab.next()]);
+  const choice_id = pending.pending_choice!.choice_id;
+  const before = await read();
+  await worker.hibernate(game_id);
+  sender.send({ action: "chat", text: " " });
+  sender.send({ action: "chat", text: "  <你好>  ", name: "Guest", resume_token: host.resume_token });
+  for (const peer of [actor, sender, secondTab]) {
+    expect(await peer.next()).toEqual({ type: "chat", player_id: host.player_id, name: "Host", text: "<你好>" });
+  }
+  expect(await read()).toEqual(before);
+  expect((await connect()).initial).toEqual(view);
+  sender.send({ action: "resolve_choice", choice_id, index: 1 });
+  expect((await actor.next()).revision).toBe(view.revision + 1);
+}, 15_000);
+
 it("limits request bodies, creation and traffic before disclosing any supplied values", async () => {
   const w = await startWorker();
   onTestFinished(w.close);

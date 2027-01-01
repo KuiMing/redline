@@ -99,7 +99,7 @@ def main() -> None:
                   modalMessage: document.getElementById('unavailableActionMessage').textContent,
                   topNoticeBarAbsent: !document.getElementById('phaseActionBar')
                     && !document.getElementById('phaseActionNotice'),
-                  peerNoticeDisplay: getComputedStyle(document.getElementById('peerActionNotice')).display,
+                  visibleDialogs: [...document.querySelectorAll('.modal-overlay')].filter(el => el.getClientRects().length).map(el => el.id),
                   me: window.lastGameState.players.find(player => player.id === playerId),
                 })"""
             )
@@ -113,7 +113,7 @@ def main() -> None:
                 "modalTitle": state["modalTitle"],
                 "modalMessage": state["modalMessage"],
                 "topNoticeBarAbsent": state["topNoticeBarAbsent"],
-                "peerNoticeDisplay": state["peerNoticeDisplay"],
+                "visibleDialogs": state["visibleDialogs"],
             }
 
         record(
@@ -152,9 +152,9 @@ def main() -> None:
             },
         )
         record(
-            "observer_does_not_get_duplicate_peer_action_overlay",
-            observer_state["peerNoticeDisplay"] == "none",
-            observer_state["peerNoticeDisplay"],
+            "observer_has_one_result_dialog_alongside_timeline",
+            observer_state["visibleDialogs"] == ["unavailableActionModal"] and observer.locator("#roomTimeline").is_visible(),
+            observer_state["visibleDialogs"],
         )
         record(
             "gambler_reward_and_hand_state_are_resolved",

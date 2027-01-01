@@ -80,7 +80,7 @@ def main() -> None:
         }
         record(
             "formal_ui_shows_enabled_resource_button_for_red_support",
-            button_detail["text"] == "資源"
+            button_detail["text"] == "資金+1 宣傳+1"
             and not button_detail["disabled"]
             and "1資金" in (button_detail["title"] or "")
             and "1宣傳" in (button_detail["title"] or ""),

@@ -118,7 +118,8 @@ def main():
             handCard: rect('#hand .hand-card'),
             cardWidth: cardBox?.width ?? null,
             buttonWidth: buttonBox?.width ?? null,
-            labelCenterDelta: labelBox && buttonBox ? Math.abs((labelBox.left + labelBox.width / 2) - (buttonBox.left + buttonBox.width / 2)) : null,
+            contentCenterDelta: labelBox && countBox && buttonBox ? Math.abs((labelBox.left + countBox.right - buttonBox.left - buttonBox.right) / 2) : null,
+            labelGap: countBox && labelBox ? countBox.left - labelBox.right : null,
             countRightInset: countBox && buttonBox ? buttonBox.right - countBox.right : null,
             halfHeightImages: images.length,
             wrongRuntimeImages: images.filter((img) => !img.src.includes('/static/card-art-half-height/')).map((img) => img.src),
@@ -128,8 +129,9 @@ def main():
         ui_contract_ok = (
             ui_geometry['randomPanel']['top'] < ui_geometry['staticPanel']['top'] < ui_geometry['handPanel']['top']
             and abs(ui_geometry['cardWidth'] - ui_geometry['buttonWidth']) <= 1
-            and ui_geometry['labelCenterDelta'] <= 1
-            and ui_geometry['countRightInset'] >= 4
+            and ui_geometry['contentCenterDelta'] <= 1
+            and ui_geometry['labelGap'] >= 0
+            and ui_geometry['countRightInset'] >= 0
             and ui_geometry['handCard']['bottom'] <= ui_geometry['handPanel']['bottom']
             and ui_geometry['halfHeightImages'] >= 14
             and not ui_geometry['wrongRuntimeImages']
@@ -144,10 +146,13 @@ def main():
         })
 
         # 出牌與購買同屬一個行動階段：不必先按 advance，購買選擇按鈕在 action 就已可用；
-        # 資源不足時擋在確認視窗（仍可選擇，確認鈕停用並顯示「資源不足」）。
+        # 資源不足時仍可選入，選入前後都顯示差額，購買鈕停用。
         no_resource_state = page.evaluate('window.lastGameState')
-        no_resource_selectable = not static_card_select_button(page).is_disabled()
-        static_card_select_button(page).click(timeout=5000)
+        select_button = static_card_select_button(page)
+        no_resource_selectable = not select_button.is_disabled()
+        label = select_button.locator('.purchase-card-select-label')
+        no_resource_offer = label.inner_text()
+        select_button.click(timeout=5000)
         page.wait_for_timeout(250)
         selected_visual = page.evaluate("""() => {
           const item = document.querySelector('#purchaseStatic .purchase-card-item');
@@ -156,6 +161,8 @@ def main():
           const modal = document.querySelector('#cardPreviewModal');
           return {
             buttonText: button?.querySelector('.purchase-card-select-label')?.textContent?.trim(),
+            summary: document.getElementById('purchaseSelectionSummary').textContent,
+            blocked: document.getElementById('openPurchaseConfirmBtn').classList.contains('purchase-blocked'),
             buttonBackground: button ? getComputedStyle(button).backgroundColor : null,
             overlayDisplay: overlay ? getComputedStyle(overlay).display : null,
             overlayBackground: overlay ? getComputedStyle(overlay).backgroundColor : null,
@@ -181,7 +188,11 @@ def main():
                 no_resource_state.get('turn_phase') == 'action'
                 and no_resource_selectable
                 and no_resource_buy_disabled
-                and '超過目前資源' in (no_resource_buy_title or '')
+                and no_resource_offer == '選入 · 差 3宣傳'
+                and selected_visual['summary'] == '已選 1 張｜合計 3 宣傳｜還差 3宣傳'
+                and selected_visual['blocked'] and no_resource_buy_title == '還差 3宣傳'
+                and label.inner_text() == no_resource_offer
+                and page.locator('#purchaseSelectionSummary').text_content() == ''
                 and selected_visual['buttonText'] == '取消選擇'
                 and selected_visual['buttonBackground'] == 'rgb(22, 101, 52)'
                 and selected_visual['overlayDisplay'] == 'block'
@@ -191,7 +202,7 @@ def main():
                 and '/static/card-art/' in full_preview['src']
                 and '/static/card-art-half-height/' not in full_preview['src']
             ),
-            'details': {'turn_phase': no_resource_state.get('turn_phase'), 'buy_title': no_resource_buy_title, 'selected_visual': selected_visual, 'full_preview': full_preview, 'hk_resources': next(pl for pl in no_resource_state['players'] if pl['id'] == ids['hk']).get('resources'), 'screenshot': str(shot2.relative_to(BASE))},
+            'details': {'turn_phase': no_resource_state.get('turn_phase'), 'offer': no_resource_offer, 'buy_title': no_resource_buy_title, 'selected_visual': selected_visual, 'full_preview': full_preview, 'hk_resources': next(pl for pl in no_resource_state['players'] if pl['id'] == ids['hk']).get('resources'), 'screenshot': str(shot2.relative_to(BASE))},
         })
 
         prepared = post_json('/test/set-hand', {
@@ -211,6 +222,7 @@ def main():
         select_button = static_card_select_button(page)
         before_buy_disabled = select_button.is_disabled()
         before_buy_title = select_button.get_attribute('title')
+        before_buy_offer = select_button.locator('.purchase-card-select-label').inner_text()
         select_button.click(timeout=5000)
         page.wait_for_timeout(200)
         page.locator('#openPurchaseConfirmBtn').click(timeout=5000)
@@ -225,11 +237,12 @@ def main():
         page.screenshot(path=str(shot3), full_page=True)
         checks.append({
             'name': 'after_resources_purchase_enabled_and_real_click_buys_card_in_action_phase',
-            'passed': not before_buy_disabled and bought_state.get('turn_phase') == 'action' and bought_state.get('static_purchase_supply', {}).get('宣傳家') == expected_supply_after_buy and '宣傳家' in hk.get('discard_pile', []),
+            'passed': not before_buy_disabled and before_buy_offer == '可負擔 · 選入' and bought_state.get('turn_phase') == 'action' and bought_state.get('static_purchase_supply', {}).get('宣傳家') == expected_supply_after_buy and '宣傳家' in hk.get('discard_pile', []),
             'details': {
                 'resources_before_purchase_step': next(pl for pl in resourced_state['players'] if pl['id'] == ids['hk']).get('resources'),
                 'turn_phase_after_buy': bought_state.get('turn_phase'),
                 'select_button_title_before_buy': before_buy_title,
+                'select_button_offer_before_buy': before_buy_offer,
                 'static_supply_after_buy': bought_state.get('static_purchase_supply'),
                 'hk_resources_after_buy': hk.get('resources'),
                 'hk_discard_pile': hk.get('discard_pile'),

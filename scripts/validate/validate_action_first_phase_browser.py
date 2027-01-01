@@ -99,7 +99,7 @@ def main():
         buy_enabled_action = not page.locator('#purchaseStatic .purchase-card-select-button').first.is_disabled()
         shot1 = screenshot_dir / '01_initial_action_phase_cards_and_buy_enabled.png'
         page.screenshot(path=str(shot1), full_page=True)
-        checks.append({'name': 'starts_in_action_phase', 'passed': state.get('turn_phase') == 'action' and '目前：行動｜下一步：結束行動' in meta and advance_text == '結束行動', 'details': {'meta': meta, 'advance_text': advance_text, 'turn_phase': state.get('turn_phase')}})
+        checks.append({'name': 'starts_in_action_phase', 'passed': state.get('turn_phase') == 'action' and meta.startswith('輪到你：先看手牌，選擇資源或行動。') and '結束行動' not in meta and advance_text == '結束行動', 'details': {'meta': meta, 'advance_text': advance_text, 'turn_phase': state.get('turn_phase')}})
         current_event = state.get('current_event') or {}
         checks.append({'name': 'non_reveal_event_stays_hidden_at_action_start', 'passed': not event_panel['visible'], 'details': {'current_event': current_event, 'event_panel': {k: v for k, v in event_panel.items() if k != 'html'}}})
         checks.append({'name': 'hand_actions_enabled_initially', 'passed': not resource_disabled and not action_disabled})
@@ -123,8 +123,7 @@ def main():
         page.locator(".hand-card").filter(has_text='追隨者').locator("button[data-card-mode='resource']").first.click(timeout=5000)
         page.wait_for_timeout(400)
         state_mid = page.evaluate('window.lastGameState')
-        notice = page.locator('#phaseActionNotice')
-        notice_text = notice.inner_text(timeout=2000) if notice.count() and notice.is_visible() else ''
+        notice_text = page.locator('#phaseActionMeta').inner_text()
         buy_still_enabled = not page.locator('#purchaseStatic .purchase-card-select-button').first.is_disabled()
         shot2 = screenshot_dir / '02_play_buy_play_all_inside_one_action_phase.png'
         page.screenshot(path=str(shot2), full_page=True)
@@ -148,15 +147,25 @@ def main():
             },
         })
 
-        # 唯一不可逆的動作：按一次「結束行動階段」→ 補牌、換下一位玩家。
+        # 購買後又打出追隨者，還有未用宣傳。取消不換人；確認後才補牌、交棒。
         before_player = state_mid.get('current_player')
-        page.locator('#advanceStepBtn').click(timeout=5000)
+        advance = page.locator('#advanceStepBtn')
+        advance.click(timeout=5000)
+        page.locator('#lrConfirmCancelBtn').click(timeout=5000)
+        page.locator('#lrConfirmModal').wait_for(state='hidden', timeout=5000)
+        cancelled = page.evaluate('window.lastGameState')
+        checks.append({
+            'name': 'cancel_end_action_keeps_turn_and_resources',
+            'passed': cancelled['current_player'] == before_player and cancelled['players'] == state_mid['players'],
+        })
+        advance.click(timeout=5000)
+        page.locator('#lrConfirmOkBtn').click(timeout=5000)
         page.wait_for_function('window.lastGameState && window.lastGameState.current_player !== %s' % json.dumps(before_player), timeout=10000)
         page.wait_for_timeout(350)
         state2 = page.evaluate('window.lastGameState')
         shot3 = screenshot_dir / '03_after_ending_action_phase_seat_passed.png'
         page.screenshot(path=str(shot3), full_page=True)
-        checks.append({'name': 'single_advance_ends_action_phase_and_passes_seat', 'passed': state2.get('current_player') != before_player and state2.get('turn_phase') == 'action', 'details': {'before_player': before_player, 'after': {'current_player': state2.get('current_player'), 'turn_phase': state2.get('turn_phase')}}})
+        checks.append({'name': 'confirmed_advance_ends_action_phase_and_passes_seat', 'passed': state2.get('current_player') != before_player and state2.get('turn_phase') == 'action', 'details': {'before_player': before_player, 'after': {'current_player': state2.get('current_player'), 'turn_phase': state2.get('turn_phase')}}})
         browser.close()
 
     summary = {'total': len(checks), 'passed': sum(1 for c in checks if c['passed']), 'failed': sum(1 for c in checks if not c['passed'])}

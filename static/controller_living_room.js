@@ -195,6 +195,13 @@
     stage.appendChild(modal);
     $('lrConfirmCancelBtn').addEventListener('click', () => closeConfirm());
     $('lrConfirmOkBtn').addEventListener('click', confirmOk);
+    modal.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeConfirm();
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        (document.activeElement === $('lrConfirmCancelBtn') ? $('lrConfirmOkBtn') : $('lrConfirmCancelBtn')).focus();
+      }
+    });
   }
 
   /**
@@ -280,7 +287,7 @@
     if (!card) return null;
     const buttons = qa(`.hand-card-action-btn[data-card-mode="${mode}"]`, card);
     if (buttons.length !== 1) return null;
-    if (mode === 'resource' && text(buttons[0]) !== '資源') return null;
+    if (mode === 'resource' && buttons[0].dataset.resourceUse !== 'gain') return null;
     return buttons[0];
   }
 
@@ -486,11 +493,9 @@
       case 'hand':
         return zoneOf(id, '手牌', 'cards', [$('handPanel')], qa('#hand .card[data-card-zone="hand"]').filter(shown));
       case 'activity': {
-        // 玩家動態：縮小在左下角的對手行動通知（展開鈕）。完整通知是 modal，由既有 modal 流程處理。
-        const peer = $('peerActionNotice');
-        const minimized = !!peer && peer.classList.contains('peer-action-notice-minimized');
-        const expand = minimized ? $('peerActionNoticeMinimizeBtn') : null;
-        return zoneOf(id, '玩家動態', 'controls', [peer].filter(Boolean), [expand].filter(usable));
+        const panel = $('roomTimeline');
+        const actions = panel ? qa('button[data-filter], #timelineCollapse, #timelineExpand', panel) : [];
+        return zoneOf(id, '玩家動態', 'controls', [panel].filter(Boolean), actions.filter(usable));
       }
       case 'view': {
         const view = document.querySelector('.game-view.active');
@@ -884,8 +889,9 @@
     if (!usable(el)) return false;
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) { el.focus(); return false; }
     el.click();
-    // 只開啟既有視窗（例如展開玩家動態）不是伺服器動作；其餘（例如根據地候選）等下一份 state 前不再送出。
-    if (!el.matches('.game-tab[data-view]') && host.currentScope().kind !== 'modal') lock();
+    // Local navigation and timeline filters do not request a server update.
+    if (!el.matches('.game-tab[data-view], #victoryProgress') && !el.closest('#roomTimeline')
+        && host.currentScope().kind !== 'modal') lock();
     host.scheduleReconcile();
     return true;
   }
@@ -1478,8 +1484,7 @@
 
   function otherModalShown(id) {
     const el = $(id);
-    if (!el || !host.isShown(el)) return false;
-    return !(id === 'peerActionNotice' && el.classList.contains('peer-action-notice-minimized'));
+    return !!el && host.isShown(el);
   }
 
   /** 選單開著時離開遊戲畫面或出現其他視窗（例如伺服器推來的選擇視窗）：關閉，交給該視窗的既有 scope。 */
@@ -1610,10 +1615,17 @@
     return target.kind === 'discard' ? `棄置 ${target.name}` : text(el);
   }
 
+  // The map can forward a second copy of the same state. Invalidate only on a real change.
+  function advanceKey() {
+    const state = window.lastGameState;
+    return JSON.stringify([state?.revision, state?.turn, state?.current_player_id, state?.turn_phase, window.turnEndWarnings()]);
+  }
+
   /** 確認單開著時目標改變（按鈕失效、結束步驟的文字換了）就不再算同一個操作。 */
   function dangerStillValid(pending) {
     const el = resolveDanger(pending);
-    return !!el && dangerLabel(pending, el) === pending.label;
+    return !!el && dangerLabel(pending, el) === pending.label
+      && (pending.kind !== 'advance' || pending.key === advanceKey());
   }
 
   /** 開啟確認單；回傳是否真的開啟（開啟本身算一次執行，確認鍵需間隔 250ms）。 */
@@ -1624,11 +1636,18 @@
     if (!modal || !el) return false;
     const label = dangerLabel(target, el);
     lr.confirm = { ...target, label };
+    if (target.kind === 'advance') lr.confirm.key = advanceKey();
     $('lrConfirmTitle').textContent = `確認：${label}`;
-    $('lrConfirmBody').textContent = '送出後無法復原。要執行請向右移到「確認」再按 A；B 或「返回」取消。';
+    $('lrConfirmBody').textContent = target.pointer
+      ? '送出後無法復原。選「返回」可繼續行動。'
+      : '送出後無法復原。要執行請向右移到「確認」再按 A；B 或「返回」取消。';
     const info = $('lrConfirmInfo');
     info.textContent = '';
-    for (const line of LR.confirmInfoLines({ playableHand: target.kind === 'advance' ? playableHandCount() : 0, selectedPurchases: checkedPurchases() })) {
+    const warnings = target.kind === 'advance' ? window.turnEndWarnings() : [];
+    const lines = warnings.length ? warnings : LR.confirmInfoLines({
+      playableHand: target.kind === 'advance' ? playableHandCount() : 0, selectedPurchases: checkedPurchases(),
+    });
+    for (const line of lines) {
       const li = document.createElement('li');
       li.textContent = line;
       info.appendChild(li);
@@ -1636,12 +1655,14 @@
     $('lrConfirmOkBtn').textContent = `確認${label}`;
     modal.style.display = 'flex';
     modal.setAttribute('aria-hidden', 'false');
+    if (target.pointer) $('lrConfirmCancelBtn').focus();
     host.scheduleReconcile();
     return true;
   }
 
   function closeConfirm({ silent = false } = {}) {
     const modal = $('lrConfirmModal');
+    if (lr.confirm?.pointer) $('advanceStepBtn')?.focus();
     lr.confirm = null;
     if (modal && modal.style.display !== 'none') {
       modal.style.display = 'none';
@@ -1650,13 +1671,28 @@
     }
   }
 
+  // The confirmed controller click and a pointer click share the same advance button.
+  let confirmingAdvance = false;
+  window.RedlineTurnConfirm = {
+    required() {
+      if (confirmingAdvance || !window.turnEndWarnings().length) return false;
+      openConfirm({ kind: 'advance', pointer: true });
+      return true;
+    },
+  };
+
   function confirmOk() {
     const pending = lr.confirm;
     closeConfirm();
     if (!pending) return;
     if (processing()) { flash('處理中…請稍候'); return; }
     if (!dangerStillValid(pending)) { flash('此操作目前不可用'); return; }
-    resolveDanger(pending).click(); // 既有按鈕的既有 handler
+    confirmingAdvance = pending.kind === 'advance';
+    try {
+      resolveDanger(pending).click();
+    } finally {
+      confirmingAdvance = false;
+    }
     lock();
   }
 

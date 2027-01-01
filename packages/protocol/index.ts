@@ -133,7 +133,10 @@ function isAction(data: Record<string, unknown>): data is GameAction {
   }
 }
 
-export function parseAction(value: unknown): GameAction | null {
+// Keep malformed chat out of the gameplay error/response path as well.
+type Chat = { action: "chat"; text: string | null };
+
+export function parseSocketMessage(value: unknown): GameAction | Chat | null {
   if (value === null || typeof value !== "object" || !Object.hasOwn(value, "action")) return null;
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return null;
@@ -143,5 +146,16 @@ export function parseAction(value: unknown): GameAction | null {
     if (typeof key !== "string" || !field?.enumerable || field.value === undefined) return null;
   }
   const data = value as Record<string, unknown>;
+  if (data.action === "chat") {
+    const text = typeof data.text === "string" ? data.text.trim() : "";
+    // Count Unicode code points, not UTF-16 units. Reject unpaired surrogates.
+    const valid = text && [...text].length <= 240 && !/[\ud800-\udfff]/u.test(text);
+    return { action: "chat", text: valid ? text : null };
+  }
   return isAction(data) ? data : null;
+}
+
+export function parseAction(value: unknown): GameAction | null {
+  const message = parseSocketMessage(value);
+  return message?.action === "chat" ? null : message;
 }

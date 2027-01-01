@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <title>REDLINE // STRATEGIC COMMAND</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="/static/style.css?v=faction-status-1" />
+  <link rel="stylesheet" href="/static/style.css?v=command-center-1" />
+  <link rel="stylesheet" href="/static/room_timeline.css?v=command-center-1" />
   <!-- 客廳輪流（hot-seat）：在第一次繪製前就能遮住舞台，所以放在 <head>。 -->
   <script src="/static/hotseat_core.js?v=player-progress-1"></script>
   <script src="/static/hotseat_ui.js?v=room-seats-1"></script>
@@ -338,6 +339,7 @@
     <div class="modal-title-text">確定購買以下卡牌？</div>
     <div id="purchaseConfirmCards" class="purchase-confirm-cards"></div>
     <div id="purchaseConfirmTotal" class="purchase-confirm-total"></div>
+    <p class="purchase-destination">新牌先進棄牌堆，不會立即加入手牌。洗回牌庫後才有機會抽到。</p>
     <div id="purchaseConfirmWarning" class="purchase-confirm-warning" style="display:none;"></div>
     <div class="purchase-confirm-actions">
       <button id="confirmPurchaseBtn" class="modal-choice-btn purchase-confirm-submit" type="button" onclick="confirmSelectedPurchase()">確定購買</button>
@@ -385,19 +387,6 @@
   <div class="victory-art-viewer-hint">按 B、Esc、背景或右上角 × 返回結算畫面</div>
 </div>
 
-<div id="peerActionNotice" class="peer-action-notice" style="display:none;">
-  <div class="peer-action-notice-card">
-    <div class="peer-action-notice-header">
-      <span id="peerActionNoticePlayer" class="peer-action-notice-player"></span>
-      <button id="peerActionNoticeMinimizeBtn" type="button" class="peer-action-notice-minimize" title="縮小到左下角" aria-label="縮小通知">—</button>
-    </div>
-    <div class="peer-action-notice-body">
-      <div id="peerActionNoticeArt" class="peer-action-notice-art"></div>
-      <div id="peerActionNoticeText" class="peer-action-notice-text"></div>
-    </div>
-  </div>
-</div>
-
 <div id="gameShell" style="display:none">
   <div id="gameTabs">
     <button class="game-tab active" data-view="command">指揮中心</button>
@@ -410,7 +399,7 @@
     <button id="gameMenuBtn" class="game-menu-btn" type="button" aria-label="遊戲選單" aria-haspopup="dialog" aria-controls="gameMenuModal" title="遊戲選單（返回遊戲、配樂音量、Joy-Con 功能表、重新開始）"><svg class="game-menu-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 6h16v2.4H4zm0 4.8h16v2.4H4zm0 4.8h16V18H4z"/></svg><span>遊戲選單</span></button>
     <div id="turnActionButtons" role="group" aria-label="回合行動控制">
       <button id="redArmyAbilityBtn" class="phase-red-army-btn" type="button" style="display:none;" onclick="openRedArmyAbilityModal()">紅軍能力</button>
-      <button id="advanceStepBtn" class="phase-action-btn" type="button" onclick="sendAction('advance')">結束目前步驟</button>
+      <button id="advanceStepBtn" class="phase-action-btn" type="button" onclick="requestTurnAdvance()">結束目前步驟</button>
     </div>
   </div>
 
@@ -419,7 +408,8 @@
       <div id="randomMarketPanel" class="panel market-panel-wide">
         <div class="panel-title">隨機購買區</div>
         <div id="purchaseSelectionControls" style="display:none;">
-          <span id="purchaseSelectionSummary">尚未選擇卡牌</span>
+          <button id="purchaseReceipt" type="button" class="purchase-selection-clear-btn" hidden onclick="showPurchaseReceipts()"></button>
+          <span id="purchaseSelectionSummary" role="status">尚未選擇卡牌</span>
           <button id="topdeckRightBtn" class="phase-secondary-btn purchase-selection-topdeck-btn" type="button" style="display:none;" onclick="sendAction('use_topdeck_right')">卡牌置頂</button>
           <button id="clearPurchaseSelectionBtn" class="purchase-selection-clear-btn" type="button" onclick="clearPurchaseSelection()">清除</button>
           <button id="openPurchaseConfirmBtn" class="purchase-selection-buy-btn" type="button" onclick="openPurchaseConfirmModal()" disabled>購買</button>
@@ -445,10 +435,11 @@
       </div>
 
       <div id="handPanel" class="panel hand-panel-wide">
-        <div class="panel-title">手牌</div>
+        <div class="panel-title">手牌 <small>每張擇一：左側取資源或棄置，右側執行行動</small></div>
         <div id="hand"></div>
       </div>
     </div>
+    <aside id="roomTimeline" aria-label="玩家動態與聊天"></aside>
   </div>
 
   <div id="mapView" class="game-view">
@@ -540,12 +531,13 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/player_messages_zh_tw.js?v=player-message-i18n-20260801"></script>
 <script src="/static/event_reveal_core.js?v=forced-choice-no-event-reveal-20261227"></script>
-<script src="/static/app.js?v=faction-status-1"></script>
+<script src="/static/room_timeline.js?v=command-center-1"></script>
+<script src="/static/app.js?v=command-center-1"></script>
 <script src="/static/room_directory.js?v=room-seats-1"></script>
-<script src="/static/controller_core.js?v=joycon-first-command-help-20261101"></script>
+<script src="/static/controller_core.js?v=command-center-1"></script>
 <script src="/static/living_room_core.js?v=joycon-first-command-help-20261101"></script>
-<script src="/static/controller_ui.js?v=game-port-2"></script>
-<script src="/static/controller_living_room.js?v=joycon-first-command-help-20261101"></script>
+<script src="/static/controller_ui.js?v=command-center-1"></script>
+<script src="/static/controller_living_room.js?v=command-center-1"></script>
 <script src="/static/start_flow_core.js?v=reaction-victory-controller-20261027"></script>
 <script src="/static/start_flow_ui.js?v=game-port-2"></script>
 <script src="/static/start_screen_fx.js?v=command-entry-webgl-20261031"></script>
