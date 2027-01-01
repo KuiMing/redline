@@ -1,7 +1,7 @@
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { pads } from "./bridge.ts";
-import { view } from "./game.ts";
+import { dismissAnnouncements, view } from "./game.ts";
 import { launchBrowser, recordScenario, screenshot, startServer } from "./local.ts";
 import { focus, navigate, padIdle, received } from "./pad-browser.ts";
 import { deal } from "./pad-deal.ts";
@@ -140,13 +140,18 @@ test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", a
   expect(errors).toEqual([]);
 }, 30_000);
 
-test("cancelled first play restores the end warning without undoing an earlier committed play", async () => {
+test.each([false, true])("cancelled first play preserves the end warning and later committed plays (reload=%s)", async reload => {
   const { page, me, errors } = await deal(browser, server.url, ["情報網", "樂捐者"], "liberals");
   me().resources = { money: 0, propaganda: 0 };
   async function cancelIntel(next: number) {
     await page.click(`${handCard(0)} [data-card-mode="action"]`);
     await page.locator("#choiceModalCards button").first().click();
     await page.locator(".multi-target-choice").first().waitFor();
+    if (reload && next === 3) {
+      await page.reload();
+      await page.locator(".multi-target-choice").first().waitFor();
+      await dismissAnnouncements(page);
+    }
     await page.click("#closeChoiceModal");
     await revision(page, next);
     expect(me().hand[0].name).toBe("情報網");

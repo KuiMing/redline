@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { catalog } from "../../packages/engine/catalog.ts";
+import { offersRoomChat } from "../../packages/protocol/index.ts";
 import { LobbyService } from "../../packages/room/lobby.ts";
 import { Session } from "../../packages/room/session.ts";
 import { presentation } from "./assets.ts";
@@ -9,7 +10,7 @@ import { commit, load, nextAlarm, type RoomSave } from "./storage.ts";
 
 export const maxBytes = 64 * 1024;
 export type Payload = Record<string, unknown>;
-type Attachment = { room: string; seat: string; connection: string };
+type Attachment = { room: string; seat: string; connection: string; chat?: boolean };
 type BufferView = (socket: WebSocket) => (view: unknown) => void;
 type Input =
   | { kind: "connect"; request: Request }
@@ -237,7 +238,7 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
         socket.close(1008);
         continue;
       }
-      const client = session.connect(tag.seat, buffer(socket), tag.connection, true);
+      const client = session.connect(tag.seat, buffer(socket), tag.connection, true, tag.chat);
       if (!client) {
         socket.close(1008);
         continue;
@@ -255,8 +256,9 @@ export class RoomDO extends DurableObject<{ MESSAGES: RateLimit; DIRECTORY: Dura
     lobby.restore(save.lobby);
     if (!lobby.authorize(this.id, seat, token)) return;
     const [client, socket] = Object.values(new WebSocketPair());
-    const tag: Attachment = { room: this.id, seat, connection: crypto.randomUUID() };
-    if (!session.connect(seat, buffer(socket), tag.connection)) return;
+    const chat = offersRoomChat(request.headers.get("Sec-WebSocket-Protocol"));
+    const tag: Attachment = { room: this.id, seat, connection: crypto.randomUUID(), chat };
+    if (!session.connect(seat, buffer(socket), tag.connection, false, chat)) return;
     this.ctx.acceptWebSocket(socket);
     socket.serializeAttachment(tag);
     return upgrade(client, token);

@@ -285,6 +285,8 @@ async def _relay_chat(game_id, sender, text):
     frame = {"type": "chat", "player_id": sender.id, "name": sender.name, "text": text}
     for pid, sockets in list(manager.connections.get(game_id, {}).items()):
         for peer in list(sockets):
+            if not getattr(peer.state, "room_chat", False):
+                continue
             try:
                 await peer.send_json(frame)
             except Exception:
@@ -293,7 +295,8 @@ async def _relay_chat(game_id, sender, text):
 
 @app.websocket("/ws/{game_id}/{player_id}")
 async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str):
-    supplied_token = websocket.headers.get("sec-websocket-protocol", "").split(",", 1)[0].strip()
+    protocols = [item.strip() for item in websocket.headers.get("sec-websocket-protocol", "").split(",")]
+    supplied_token = protocols[0]
     await websocket.accept(subprotocol=supplied_token or None)
 
     game = manager.get_game(game_id)
@@ -313,6 +316,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
         await websocket.send_json({"error": "Game not ready"})
         return
     player = next((p for p in game.players if p.id == player_id), None)
+    websocket.state.room_chat = authenticated and "redline.chat.v1" in protocols[1:]
     if player is None or not manager.register_connection(game_id, player_id, websocket):
         await websocket.send_json({"error": "Resume authentication failed"})
         await websocket.close(code=1008)
@@ -325,7 +329,7 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str, player_id: str)
             action = data.get("action")
 
             if action == "chat":
-                if authenticated and websocket in manager.connections.get(game_id, {}).get(player_id, ()):
+                if websocket.state.room_chat and websocket in manager.connections.get(game_id, {}).get(player_id, ()):
                     await _relay_chat(game_id, player, data.get("text"))
                 continue
 

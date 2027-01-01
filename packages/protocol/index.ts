@@ -133,6 +133,11 @@ function isAction(data: Record<string, unknown>): data is GameAction {
   }
 }
 
+// The first WebSocket protocol remains the seat token. Older clients treat every frame as state.
+export function offersRoomChat(protocols: string | null | undefined) {
+  return protocols?.split(",").slice(1).some(value => value.trim() === "redline.chat.v1") ?? false;
+}
+
 // Keep malformed chat out of the gameplay error/response path as well.
 type Chat = { action: "chat"; text: string | null };
 

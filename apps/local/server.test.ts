@@ -198,12 +198,13 @@ it("uses the first protocol and keeps same-seat browser, map and MCP connections
     send({ gameId, playerId });
     return { message: (data) => send({ data }), close: () => close(token) };
   });
-  const page = new WebSocket(ws, ["first", "ignored"], { origin });
+  const page = new WebSocket(ws, ["first", "ignored", "redline.chat.v1"], { origin });
   const map = new WebSocket(ws, "first", { origin });
   const mcp = new WebSocket(ws, "mcp");
   const initial = await Promise.all([page, map, mcp].map(message));
   expect(initial).toEqual(Array(3).fill({ gameId: "room-1", playerId: "player_2" }));
   expect(page.protocol).toBe("first");
+  expect(connect.mock.calls.map(args => args[4]).sort()).toEqual([false, false, true]);
   expect(connect.mock.calls.map((args) => args[2]).sort()).toEqual(["first", "first", "mcp"]);
   const replies = [page, map, mcp].map(message);
   [page, map, mcp].forEach((socket, n) => socket.send(JSON.stringify({ n })));
@@ -262,7 +263,7 @@ it("rejects invalid socket paths and never forwards private data on failed or mi
     expect(code).toBe(1008);
     expect(received.map((data) => JSON.parse(data))).toEqual([{ error: "Resume authentication failed" }]);
   }
-  expect(connect).toHaveBeenCalledExactlyOnceWith("room-1", "player_2", "invalid", expect.any(Function));
+  expect(connect).toHaveBeenCalledExactlyOnceWith("room-1", "player_2", "invalid", expect.any(Function), false);
 });
 
 it.each([

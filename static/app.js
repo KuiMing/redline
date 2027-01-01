@@ -1840,7 +1840,8 @@ function connect(options = {}) {
     turnContext = null;
     selectedPurchaseIndices.clear();
   }
-  ws = resumeToken ? new WebSocket(websocketUrl(), resumeToken) : new WebSocket(websocketUrl());
+  // Keep the seat token first; only this socket consumes room chat, not the map.
+  ws = resumeToken ? new WebSocket(websocketUrl(), [resumeToken, 'redline.chat.v1']) : new WebSocket(websocketUrl());
 
   ws.onopen = () => {
     wsReconnectAttempts = 0;
@@ -1996,15 +1997,16 @@ function observeTurn(state) {
   }
   const key = JSON.stringify([gameId, playerId, state.turn]);
   if (turnContext?.key !== key) {
-    turnContext = {key, initialHand: me.hand, acted: false, receipts: []};
+    turnContext = {key, initialHand: null, acted: false, receipts: []};
   }
   const result = state.last_action_result;
   if (result?.purchased_cards?.length && result.payment && !state.error) {
     const names = result.purchased_cards.join('、');
     turnContext.receipts.push(`${names}｜${purchaseCostText(result.payment)} → 棄牌堆`);
   }
-  // Cancellable card choices temporarily remove the card. Only a settled hand counts as a play.
+  // A reload can start on a provisional hand. Establish the baseline only after the choice settles.
   if (state.pending_choice) return;
+  turnContext.initialHand ??= me.hand;
   if (me.hand?.length !== turnContext.initialHand?.length
     || me.hand?.some((card, index) => card !== turnContext.initialHand[index])
     || state.faction_action_used || state.red_army_action_count || turnContext.receipts.length) {

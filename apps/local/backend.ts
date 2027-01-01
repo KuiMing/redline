@@ -56,9 +56,9 @@ export class LocalBackend implements Backend {
     if (method === "POST" && commands.has(path)) return this.lobby.handle(path, body);
   }
 
-  connect(gameId: string, playerId: string, token: string, send: (data: unknown) => void) {
+  connect(gameId: string, playerId: string, token: string, send: (data: unknown) => void, chat = false) {
     if (!this.lobby.authorize(gameId, playerId, token)) return null;
-    return this.rooms.get(gameId)?.connect(playerId, send) ?? null;
+    return this.rooms.get(gameId)?.connect(playerId, send, undefined, false, chat) ?? null;
   }
 
   dispose() {

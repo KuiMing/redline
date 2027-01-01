@@ -27,16 +27,20 @@ def test_chat_is_ephemeral_and_isolated_even_with_shared_seats_and_matching_ids(
     game = _room(monkeypatch)
     other = _room(monkeypatch)
     with TestClient(main.app) as client:
-        def connect(room, pid):
-            return client.websocket_connect(f"/ws/{room.id}/{pid}", subprotocols=[f"token-{pid}"])
+        def connect(room, pid, chat=True):
+            protocols = [f"token-{pid}"]
+            if chat:
+                protocols.append("redline.chat.v1")
+            return client.websocket_connect(f"/ws/{room.id}/{pid}", subprotocols=protocols)
 
         with (
             connect(game, "a") as actor,
             connect(game, "b") as sender,
             connect(game, "b") as tab,
             connect(other, "b") as outsider,
+            connect(game, "b", chat=False) as legacy,
         ):
-            sockets = (sender, actor, tab, outsider)
+            sockets = (sender, actor, tab, outsider, legacy)
             initial = [ws.receive_json() for ws in sockets]
             assert initial[0]["current_player_id"] == "a"
             sender.send_json({"action": "chat"})
@@ -52,7 +56,7 @@ def test_chat_is_ephemeral_and_isolated_even_with_shared_seats_and_matching_ids(
             # A no-op ack on the sender is processed only after its relay completes.
             for ws, before in zip(sockets, initial):
                 ws.send_json({"action": "ack_ai_red_army"})
-                if ws is not outsider:
+                if ws not in (outsider, legacy):
                     assert ws.receive_json() == expected
                 assert ws.receive_json() == before
             with connect(game, "b") as rejoined:

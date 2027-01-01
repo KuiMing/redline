@@ -377,9 +377,11 @@ routes (`server/lobby_routes.py`) and the single WebSocket endpoint
   `victory_progress` (alternative goals with current counts, targets, and
   required locations). `purchase_area_restrictions` contains the seat's faction
   restriction for each market slot, or `null` if none applies.
-  A browser can also send `{"action":"chat","text":"…"}`.
-  The room relays `{"type":"chat","player_id":"…","name":"…","text":"…"}`
-  to connected seats without changing game state. The MCP client ignores
+  The browser opts in to room chat by offering `redline.chat.v1` after the
+  seat token in the WebSocket protocol list. The server still selects the
+  token. Only opted-in sockets can send `{"action":"chat","text":"…"}`
+  or receive `{"type":"chat","player_id":"…","name":"…","text":"…"}`.
+  Legacy and map sockets receive only gameplay frames. The MCP client ignores
   these frames; they are not action acknowledgements. The MCP server keeps one live
   connection per `(game_id, player_id)` it has touched and caches the latest
   pushed state; `get_state` returns that cache (connecting lazily first, if

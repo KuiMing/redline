@@ -8,7 +8,7 @@ import { parseAction, parseSocketMessage, type GameAction } from "../protocol/in
 import type { PlayerView } from "../protocol/state.ts";
 import type { Presentation } from "./presentation.ts";
 
-type Client = { playerId: string; send(view: Data): void };
+type Client = { playerId: string; send(view: Data): void; chat: boolean };
 export type Deadline = Readonly<{
   kind: "reaction" | "ai" | "ack";
   revision: number;
@@ -202,10 +202,11 @@ export class Session {
     send: Client["send"],
     connectionId: string = crypto.randomUUID(),
     silent = false,
+    chat = false,
   ) {
     const name = this.game.players.find((p) => p.id === playerId)?.name;
     if (this.disposed || playerId === this.game.ai_red_army_player_id || name === undefined) return null;
-    const client = { playerId, send };
+    const client = { playerId, send, chat };
     if (!silent) send(this.view(playerId));
     this.clients.set(connectionId, client);
     return {
@@ -219,9 +220,9 @@ export class Session {
         const action = parseSocketMessage(value);
         if (!action) return send({ ...this.view(playerId), error: "Invalid action" });
         if (action.action === "chat") {
-          if (!action.text) return;
+          if (!client.chat || !action.text) return;
           const frame = { type: "chat", player_id: playerId, name, text: action.text };
-          for (const peer of this.clients.values()) peer.send(frame);
+          for (const peer of this.clients.values()) if (peer.chat) peer.send(frame);
           return;
         }
         if (action.action === "ai_public_hold") {

@@ -29,10 +29,10 @@ async function fixture(ai = false, interrupted = false) {
   await post("/ready", { ...human, ready: true });
   await post("/start", host);
 
-  async function connect(player = human) {
+  async function connect(player = human, chat = false) {
     const ws = new WebSocket(
       `${worker.url.replace("http:", "ws:")}/ws/${game_id}/${player.player_id}`,
-      player.resume_token,
+      chat ? [player.resume_token, "redline.chat.v1"] : player.resume_token,
     );
     onTestFinished(() => ws.terminate());
     const frames = on(ws, "message", { close: ["close"] });
@@ -82,11 +82,12 @@ it("rejects malformed frames and bounds incoming messages across connections for
 
 it("relays chat after hibernation without saving it or interrupting a reaction", async () => {
   const { connect, worker, host, game_id, read } = await fixture();
-  const actor = await connect();
-  const sender = await connect(host);
-  const secondTab = await connect(host);
+  const actor = await connect(undefined, true);
+  const sender = await connect(host, true);
+  const secondTab = await connect(host, true);
+  const legacy = await connect(host);
   actor.send(play);
-  const [view, pending] = await Promise.all([actor.next(), sender.next(), secondTab.next()]);
+  const [view, pending] = await Promise.all([actor.next(), sender.next(), secondTab.next(), legacy.next()]);
   const choice_id = pending.pending_choice!.choice_id;
   const before = await read();
   await worker.hibernate(game_id);
@@ -99,6 +100,8 @@ it("relays chat after hibernation without saving it or interrupting a reaction",
   expect((await connect()).initial).toEqual(view);
   sender.send({ action: "resolve_choice", choice_id, index: 1 });
   expect((await actor.next()).revision).toBe(view.revision + 1);
+  // The non-participating socket's next frame after hibernation is the resolved game, not chat.
+  expect((await legacy.next()).revision).toBe(view.revision + 1);
 }, 15_000);
 
 it("limits request bodies, creation and traffic before disclosing any supplied values", async () => {

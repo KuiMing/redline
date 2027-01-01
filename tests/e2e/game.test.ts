@@ -322,11 +322,6 @@ describe("unmodified browser client", () => {
     expect(await red.inputValue("#timelineInput")).toBe("草稿");
     expect(await chat.count()).toBe(2);
     expect(await red.innerText("#timelineLog > :last-child")).toContain(emoji);
-    await act(game.pages, guest, () => endAction(guest));
-    await settle(game);
-    const handoff = activity.filter({ hasText: "結束回合" });
-    await handoff.waitFor({ state: "attached" });
-    expect(await handoff.innerText()).toContain("P2");
     const divider = red.locator("#timelineDivider");
     await divider.press("End");
     expect(await divider.getAttribute("aria-valuenow")).toBe("440");
@@ -340,6 +335,13 @@ describe("unmodified browser client", () => {
     }
     await divider.press("Home");
     expect(await divider.getAttribute("aria-valuenow")).toBe("240");
+
+    // A handoff can open a mandatory prompt, so finish the keyboard checks first.
+    await act(game.pages, guest, () => endAction(guest));
+    await settle(game);
+    const handoff = activity.filter({ hasText: "結束回合" });
+    await handoff.waitFor({ state: "attached" });
+    expect(await handoff.innerText()).toContain("P2");
   }, 45_000);
 
   test("same-name players have distinct turn controls after handoff and reload", async () => {
