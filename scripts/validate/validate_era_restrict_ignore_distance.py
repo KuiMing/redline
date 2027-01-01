@@ -45,12 +45,7 @@ def open_command_center(page, game_id: str, player_id: str) -> None:
 def play_ideologue_and_read_candidates(page) -> Dict[str, Any]:
     """用手牌的「行動」按鈕正常打出思想家，走完可選的移除本牌步驟，
     回傳前端權威狀態裡的 card_build_organization 候選城鎮。"""
-    page.evaluate(
-        """() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '行動');
-      if (btn) btn.click();
-    }"""
-    )
+    page.locator('#hand button[data-card-name="思想家"][data-card-mode="action"]').first.click()
     page.wait_for_timeout(1200)
     for _ in range(4):
         choice = page.evaluate(

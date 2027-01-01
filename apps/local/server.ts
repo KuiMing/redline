@@ -8,6 +8,7 @@ import { getRequestListener, type HttpBindings } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { getMimeType } from "hono/utils/mime";
 import { WebSocket, WebSocketServer } from "ws";
+import { offersRoomChat } from "../../packages/protocol/index.ts";
 
 export type Backend = {
   http(method: string, path: string, body: Record<string, unknown>): unknown;
@@ -16,6 +17,7 @@ export type Backend = {
     playerId: string,
     token: string,
     send: (data: unknown) => void,
+    chat: boolean,
   ): { message(data: unknown): void; close(): void } | null;
 };
 
@@ -144,7 +146,7 @@ function httpHandler(backend: Backend) {
   return getRequestListener(app.fetch, { overrideGlobalObjects: false });
 }
 
-function connect(socket: WebSocket, backend: Backend, gameId: string, playerId: string) {
+function connect(socket: WebSocket, backend: Backend, gameId: string, playerId: string, chat: boolean) {
   socket.on("error", () => socket.close(1011));
   // The backend may push the initial view synchronously. Don't release it until authenticated.
   let pending: unknown[] | undefined = [];
@@ -162,7 +164,7 @@ function connect(socket: WebSocket, backend: Backend, gameId: string, playerId: 
   };
   try {
     // ws negotiates the first offered subprotocol, as required by the browser and MCP.
-    const connection = socket.protocol && backend.connect(gameId, playerId, socket.protocol, send);
+    const connection = socket.protocol && backend.connect(gameId, playerId, socket.protocol, send, chat);
     if (!connection) {
       socket.send(JSON.stringify({ error: "Resume authentication failed" }));
       socket.close(1008);
@@ -212,7 +214,8 @@ class LocalServer extends Server {
         socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n", () => socket.destroy());
         return;
       }
-      this.sockets.handleUpgrade(request, socket, head, (ws) => connect(ws, backend, match[1], match[2]));
+      const chat = offersRoomChat(request.headers["sec-websocket-protocol"]);
+      this.sockets.handleUpgrade(request, socket, head, (ws) => connect(ws, backend, match[1], match[2], chat));
     });
   }
 

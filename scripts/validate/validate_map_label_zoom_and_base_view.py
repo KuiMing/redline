@@ -178,18 +178,17 @@ def check(browser):
         by_name.get('host') == 'rgb(240, 79, 86)' and by_name.get('ally') == 'rgb(74, 222, 128)',
         {'status_colors': status_colors},
     )
-    hud_color = ally.evaluate(
+    hud_turn = ally.evaluate(
         """() => {
-          const chips = [...document.querySelectorAll('.hud-chip')];
-          const chip = chips.find(c => c.textContent.includes('當前玩家'));
-          const span = chip ? chip.querySelector('span') : null;
-          return span ? span.style.color : null;
+          const chip = document.querySelector('#hudMainRow .hud-turn');
+          return {label: chip?.textContent.trim(), color: chip?.querySelector('span')?.style.color};
         }"""
     )
+    expected_label = '當前玩家 host' if current_is_host == 'host' else '輪到你'
     record(
         'hud_current_player_name_uses_faction_color',
-        hud_color == expected,
-        {'hud_color': hud_color, 'expected': expected},
+        hud_turn == {'label': expected_label, 'color': expected},
+        {'hud_turn': hud_turn, 'expected_label': expected_label, 'expected_color': expected},
     )
 
     ctx.close()

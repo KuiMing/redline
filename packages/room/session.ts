@@ -4,11 +4,11 @@ import { apply } from "../engine/dispatch.ts";
 import { Game } from "../engine/game.ts";
 import type { StartGame } from "./lobby.ts";
 import { snapshot, restore } from "../engine/snapshot.ts";
-import { parseAction, type GameAction } from "../protocol/index.ts";
+import { parseAction, parseSocketMessage, type GameAction } from "../protocol/index.ts";
 import type { PlayerView } from "../protocol/state.ts";
 import type { Presentation } from "./presentation.ts";
 
-type Client = { playerId: string; send(view: Data): void };
+type Client = { playerId: string; send(view: Data): void; chat: boolean };
 export type Deadline = Readonly<{
   kind: "reaction" | "ai" | "ack";
   revision: number;
@@ -202,14 +202,11 @@ export class Session {
     send: Client["send"],
     connectionId: string = crypto.randomUUID(),
     silent = false,
+    chat = false,
   ) {
-    if (
-      this.disposed ||
-      playerId === this.game.ai_red_army_player_id ||
-      !this.game.players.some((p) => p.id === playerId)
-    )
-      return null;
-    const client = { playerId, send };
+    const name = this.game.players.find((p) => p.id === playerId)?.name;
+    if (this.disposed || playerId === this.game.ai_red_army_player_id || name === undefined) return null;
+    const client = { playerId, send, chat };
     if (!silent) send(this.view(playerId));
     this.clients.set(connectionId, client);
     return {
@@ -220,8 +217,14 @@ export class Session {
       },
       message: (value: unknown) => {
         if (this.clients.get(connectionId) !== client) return;
-        const action = parseAction(value);
+        const action = parseSocketMessage(value);
         if (!action) return send({ ...this.view(playerId), error: "Invalid action" });
+        if (action.action === "chat") {
+          if (!client.chat || !action.text) return;
+          const frame = { type: "chat", player_id: playerId, name, text: action.text };
+          for (const peer of this.clients.values()) if (peer.chat) peer.send(frame);
+          return;
+        }
         if (action.action === "ai_public_hold") {
           if (action.enabled && this.game.ai_red_army_player_id) this.holds.add(connectionId);
           else this.holds.delete(connectionId);
@@ -283,7 +286,10 @@ export class Session {
       let view = views.get(id);
       if (!view) {
         view = this.view(id);
-        if (result && !result.pending_choice && !view.pending_choice) {
+        if (result?.purchased_cards && id === actor) {
+          // A purchase can also trigger a choice. Only acknowledge the completed payment.
+          view.last_action_result = { purchased_cards: result.purchased_cards, payment: result.payment, success: true };
+        } else if (result && !result.pending_choice && !view.pending_choice) {
           const visible = id === actor ? result : publicResult(result);
           if (visible) view.last_action_result = visible;
         }

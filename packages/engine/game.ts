@@ -2470,7 +2470,7 @@ export class Game extends CardPlayMixin {
     return this._player_has_ability(player, "印度研究分析室");
   }
 
-  _can_player_gain_flag_card(player: Player, card: Card) {
+  _can_player_gain_flag_card(player: Player, card: Card): [boolean, string | null] {
     if (!present(this._player_has_india_research_room(player))) {
       return [true, null];
     }
@@ -4365,8 +4365,13 @@ export class Game extends CardPlayMixin {
     return true;
   }
 
+  private purchaseFactionError(player: Player, card: Card) {
+    if (this._card_is_banned_for_player(player, card)) return "非暴力：不能購買武裝類卡牌";
+    return this._can_player_gain_flag_card(player, card)[1];
+  }
+
   buy_cards(indices: any): Data {
-    let ok, err, card_name, item, money_for_propaganda, purchased_card;
+    let card_name, item, money_for_propaganda, purchased_card;
     if (!contains([TurnPhase.ACTION, TurnPhase.END], this.turn_phase)) {
       return { error: "Not in ACTION phase" };
     }
@@ -4390,16 +4395,8 @@ export class Game extends CardPlayMixin {
       if (!present(card)) {
         return { error: "No card in slot" };
       }
-      if (
-        present(this._player_is_nonviolent(player)) &&
-        present(this._card_is_banned_for_player(player, card))
-      ) {
-        return { error: "非暴力：不能購買武裝類卡牌" };
-      }
-      [ok, err] = this._can_player_gain_flag_card(player, card);
-      if (!present(ok)) {
-        return { error: err };
-      }
+      const restriction = this.purchaseFactionError(player, card);
+      if (restriction) return { error: restriction };
       const is_static_purchase = index < static_count;
       card_name = card?.name ?? String(card);
       if (contains(DISRUPTION_ONLY_CARD_NAMES, card_name)) {
@@ -5231,8 +5228,13 @@ export class Game extends CardPlayMixin {
 
   /** Never use the diagnostic view (state(null)) on a player connection. */
   project(playerId: string) {
-    if (!this.players.some((player) => player.id === playerId)) throw new Error("Unknown player");
-    const view = this.state(playerId);
+    const viewer = this.players.find((player) => player.id === playerId);
+    if (!viewer) throw new Error("Unknown player");
+    const view = {
+      ...this.state(playerId),
+      victory_progress: this.victory_engine.victory_progress(viewer, this),
+      purchase_area_restrictions: this.purchase_area.map(card => this.purchaseFactionError(viewer, card)),
+    };
     const choice = view.pending_choice;
     if (choice && choice.player_id !== playerId) {
       choice.cards = [];

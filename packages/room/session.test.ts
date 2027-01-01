@@ -51,9 +51,9 @@ function sessionFixture(game: Game) {
   const room = new Session(game, presentation, (next) => {
     deadline = next;
   });
-  function connect(id: string) {
+  function connect(id: string, chat = false) {
     const messages: Data[] = [];
-    const client = room.connect(id, (view) => messages.push(structuredClone(view)))!;
+    const client = room.connect(id, (view) => messages.push(structuredClone(view)), undefined, false, chat)!;
     return { ...client, messages, last: () => messages.at(-1)! };
   }
   function fire() {
@@ -149,6 +149,36 @@ it("commits once across same-seat connections, rolls back invalid moves and reje
   expect(tab.last().revision).toBe(1);
   expect(connect("a").last()).toEqual({ ...map.last(), last_action_result: undefined });
   expect(next()).toBeNull();
+});
+
+it("relays only seat-authored chat to live sockets in this room without touching a pending choice", () => {
+  const { room, connect, next } = fixture();
+  const actor = connect("a", true);
+  actor.message(play);
+  const responder = connect("b", true);
+  const sender = connect("c", true);
+  const secondTab = connect("c", true);
+  const legacy = connect("c");
+  const closed = connect("c", true);
+  const otherRoom = fixture().connect("c", true);
+  closed.close();
+  const before = room.save();
+  expect(next()?.kind).toBe("reaction");
+
+  legacy.message({ action: "chat", text: "not opted in" });
+  closed.message({ action: "chat", text: "stale" });
+  sender.message({ action: "chat" });
+  for (const text of [null, 1, false, {}, ["x"], "", " \t　", "\ud800", "🙂".repeat(241)]) {
+    sender.message({ action: "chat", text });
+  }
+  const text = "🙂".repeat(240);
+  sender.message({ action: "chat", text: `  ${text}\n`, player_id: "a", name: "Actor", hand: ["secret"] });
+  const frame = { type: "chat", player_id: "c", name: "Chris", text };
+  expect(actor.messages.slice(2)).toEqual([frame]);
+  for (const peer of [responder, sender, secondTab]) expect(peer.messages.slice(1)).toEqual([frame]);
+  for (const peer of [closed, legacy, otherRoom, connect("c", true)]) expect(peer.messages).toHaveLength(1);
+  expect(room.save()).toStrictEqual(before);
+  expect(next()).toBe(before.deadline);
 });
 
 it("keeps choices private and gives each responder a fresh 10 seconds; no stale or double settlement", () => {

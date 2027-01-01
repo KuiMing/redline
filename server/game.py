@@ -3852,6 +3852,11 @@ class Game(CardPlayMixin):
     # (_initial_purchase_deck, above near __init__, is a separate concern — it
     # builds a fresh shuffled purchase deck at game setup/reshuffle time, not a
     # per-turn purchase action.)
+    def _purchase_faction_error(self, player, card):
+        if self._card_is_banned_for_player(player, card):
+            return "非暴力：不能購買武裝類卡牌"
+        return self._can_player_gain_flag_card(player, card)[1]
+
     def buy_cards(self, indices):
         # 行動階段內可自由交錯出牌與購買；TurnPhase.END 仍接受，因為現在只是
         # advance_turn_phase 內部的結算標記（香港根據地遷移等待窗口會停在該狀態）。
@@ -3874,11 +3879,9 @@ class Game(CardPlayMixin):
             card = self.purchase_area[index]
             if not card:
                 return {"error": "No card in slot"}
-            if self._player_is_nonviolent(player) and self._card_is_banned_for_player(player, card):
-                return {"error": "非暴力：不能購買武裝類卡牌"}
-            ok, err = self._can_player_gain_flag_card(player, card)
-            if not ok:
-                return {"error": err}
+            restriction = self._purchase_faction_error(player, card)
+            if restriction:
+                return {"error": restriction}
 
             is_static_purchase = index < static_count
             card_name = getattr(card, 'name', str(card))
@@ -4636,6 +4639,19 @@ class Game(CardPlayMixin):
                 for t in self._red_army_state_security_targets(viewer_player)
             ]
         }
+
+    def project(self, viewer_player_id):
+        """Add seat-only details to the socket view, not to replay state."""
+        if viewer_player_id is None:
+            raise ValueError("Missing viewer")
+        view = self.state(viewer_player_id)
+        viewer = next((p for p in self.players if p.id == viewer_player_id), None)
+        if viewer is not None:
+            view["victory_progress"] = self.victory_engine.victory_progress(viewer, self)
+            view["purchase_area_restrictions"] = [
+                self._purchase_faction_error(viewer, card) for card in self.purchase_area
+            ]
+        return view
 
     def state(self, viewer_player_id=None):
         town_control, shared_access = self._project_map_control()

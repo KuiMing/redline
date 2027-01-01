@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import type { RoomSave } from "../../apps/worker/storage.ts";
 import { restore, snapshot } from "../../packages/engine/snapshot.ts";
 import { startWorker } from "../worker/runtime.ts";
-import { act, dismissAnnouncements, seat, startGame, view } from "./game.ts";
+import { act, dismissAnnouncements, endAction, seat, startGame, view } from "./game.ts";
 import { launchBrowser, recordScenario, runtime, screenshot } from "./local.ts";
 
 // Keep the real lobby, seats and decks. Only the test process can lay out the
@@ -85,6 +85,8 @@ async function checkSettlement(page: Page, winner: string, allies: string[], cur
 async function reviewBoard(page: Page) {
   await page.locator("#victoryMinimizeBtn").click({ timeout: 3_000 });
   await page.locator("#victoryModal").waitFor({ state: "hidden" });
+  expect(await page.locator(".purchase-card-select-button:enabled").count()).toBe(0);
+  expect(await page.isVisible("#purchaseSelectionControls")).toBe(false);
   await page.locator("#victoryBadge").click();
   await page.locator("#victoryModal").waitFor();
 }
@@ -110,9 +112,9 @@ describe.runIf(runtime === "worker")("round 20 settlement by mouse", () => {
     const { pages, url } = await lastTurn(["RED", winner, ...allies]);
     const [red, green, ...peers] = pages;
     const current = await seat(green);
-    await act(pages, red, () => red.locator("#advanceStepBtn").click());
+    await act(pages, red, () => endAction(red));
     for (const page of pages) await checkSettlement(page, winner, allies, current);
-    expect(await red.isVisible("#peerActionNotice")).toBe(false);
+    expect(await red.isVisible("#lrConfirmModal")).toBe(false);
     await screenshot(green, `settlement-${pages.length}-${winner}-winner`);
     await reviewBoard(green);
     await restart(green, url);

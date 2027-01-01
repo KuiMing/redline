@@ -48,6 +48,14 @@ export interface GameState {
 
 export interface PlayerView extends GameState {
   current_player_id: string;
+  purchase_area_restrictions: (string | null)[];
+  victory_progress: {
+    type: string;
+    label: string;
+    current: number;
+    target: number;
+    requirements: { label: string; met: boolean }[];
+  }[];
   winner_player_id?: string;
   revision: number;
   error?: string;

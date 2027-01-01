@@ -181,14 +181,17 @@ export async function settle(game: Awaited<ReturnType<typeof startGame>>, resolv
   throw new Error("Unresolved choice chain");
 }
 
+export async function endAction(page: Page) {
+  await page.locator("#advanceStepBtn").click();
+  const confirm = page.locator("#lrConfirmOkBtn");
+  if (await confirm.isVisible()) await confirm.click();
+}
+
 export async function dismissAnnouncements(page: Page) {
   const state = await view(page);
   expect(state.error).toBeUndefined();
   // The choice and victory dialogs cover the era and action dialogs until dismissed.
-  const selectors = [
-    "#eventRevealCard",
-    "#peerActionNotice:not(.peer-action-notice-minimized) #peerActionNoticeMinimizeBtn",
-  ];
+  const selectors = ["#eventRevealCard"];
   if (!(await page.locator("#choiceModal:visible, #victoryModal:visible").count())) {
     selectors.push("#eraAchievementMinimizeBtn", "#closeUnavailableActionModalIcon");
   }

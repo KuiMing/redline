@@ -419,7 +419,7 @@ def scenario_main(browser, base, record, errors):
     s = lr()
     record("first_input_even_capture_only_places_zone_focus", s["layer"] == "zone" and s["zone"] == "hand" and spy()["sendAction"] == 0
            and focus() is None and not confirm_open(), s)
-    record("content_zones_exclude_status_tabs_map_portal_and_action_bar", s["zones"] == ["static", "random", "hand"], s["zones"])
+    record("content_zones_exclude_status_tabs_map_portal_and_action_bar", s["zones"] == ["static", "random", "hand", "activity"], s["zones"])
     bar = page.evaluate("""() => { const bar = document.getElementById('lrBar');
       return { pointer: getComputedStyle(bar).pointerEvents, focusables: bar.querySelectorAll('button, a[href], input, select, textarea, [tabindex], [role="button"]').length,
                keys: [...bar.querySelectorAll('.lr-hint kbd')].map(k => k.textContent) }; }""")
@@ -434,7 +434,7 @@ def scenario_main(browser, base, record, errors):
         seen.append(s["zone"])
         if s["layer"] != "zone" or s["zone"] not in s["zones"] or focus() is not None:
             bad.append(s)
-    record("zone_layer_stick_only_visits_content_zones", not bad and set(seen) <= {"static", "random", "hand"} and len(set(seen)) >= 2, [seen, bad[:2]])
+    record("zone_layer_stick_only_visits_content_zones", not bad and set(seen) <= {"static", "random", "hand", "activity"} and len(set(seen)) >= 2, [seen, bad[:2]])
     pad.tap("B")
     pad.tap("X")
     record("zone_layer_B_and_X_are_noops", lr()["layer"] == "zone" and spy()["sendAction"] == 0 and focus() is None)
@@ -447,15 +447,15 @@ def scenario_main(browser, base, record, errors):
     pad.tap("A")
     S.settle()
     visited = []
-    for _ in range(3):
+    for _ in range(4):
         pad.tap("STICK")
         s = lr()
         visited.append((s["zone"], s["layer"]))
-    record("STICK_cycles_content_zones_focus_only", visited == [("static", "item"), ("random", "item"), ("hand", "item")]
+    record("STICK_cycles_content_zones_focus_only", visited == [("activity", "item"), ("static", "item"), ("random", "item"), ("hand", "item")]
            and spy()["sendAction"] == 0 and spy()["preview"] == 0 and spy()["toggle"] == 0, visited)
     S.timed(["STICK", "A"], 100)
     blocked = lr()
-    record("STICK_then_immediate_A_is_ignored_by_redraw_cooldown", blocked["zone"] == "static" and not preview_open()
+    record("STICK_then_immediate_A_is_ignored_by_redraw_cooldown", blocked["zone"] == "activity" and not preview_open()
            and (blocked["lastCommand"] or {}).get("result") == "redraw-cooldown", blocked)
 
     # ---- 內容層掃描：方向鍵永遠只落在該區的整張卡牌 ----
@@ -1290,23 +1290,25 @@ def scenario_faction(browser, base, record, errors):
     pad.tap("PLUS")
     record("plus_after_ability_used_is_noop", (lr()["lastCommand"] or {}).get("result") == "noop" and S.spy()["calls"][sends:] == ["faction_action"]
            and "factionAbility" not in S.hints(), lr()["lastCommand"])
-    # 玩家動態：縮小在左下角的對手通知是內容區（展開鈕），A 走既有展開、B 走既有縮小；不上處理中鎖
-    page.evaluate("""() => { peerActionNoticeMinimized = true; document.getElementById('peerActionNotice').style.display = 'flex';
-      applyPeerActionNoticeMinimizedState(); }""")
-    S.settle()
-    reached = S.goto_zone("activity")
-    f = S.focus()
-    S.settle()
-    pad.tap("A")
-    expanded = S.poll("!document.getElementById('peerActionNotice').classList.contains('peer-action-notice-minimized')", timeout=1500)
-    busy = lr()["processing"]
-    S.settle()
-    pad.tap("B")
-    minimized = S.poll("document.getElementById('peerActionNotice').classList.contains('peer-action-notice-minimized')", timeout=1500)
-    record("activity_zone_peer_notice_expand_and_minimize_via_existing_controls",
-           reached and "activity" in lr()["zones"] and f and f["id"] == "peerActionNoticeMinimizeBtn" and not f["forbidden"]
-           and expanded and not busy and minimized and S.spy()["calls"][sends:] == ["faction_action"], [reached, f, expanded, busy, minimized])
-    page.evaluate("closePeerActionNotice()")
+    # 玩家動態只允許側欄的展開、收合與篩選，不送出遊戲動作或上處理中鎖。
+    def activate_timeline(selector):
+        S.settle()
+        if not S.goto_zone("activity") or not focus_dom_toward(pad, page, selector, steps=20):
+            return False
+        f = S.focus()
+        if not f or f["forbidden"] or "activity" not in lr()["zones"]:
+            return False
+        S.settle()
+        pad.tap("A")
+        return not lr()["processing"] and not S.modals() and S.spy()["calls"][sends:] == ["faction_action"]
+
+    collapsed = activate_timeline("#timelineCollapse") and page.locator("#timelineExpand").is_visible()
+    expanded = activate_timeline("#timelineExpand") and page.locator("#timelineCollapse").is_visible()
+    record("activity_zone_collapse_and_expand", collapsed and expanded, [collapsed, expanded, S.focus()])
+    for kind in ("activity", "chat", "all"):
+        selector = f'#roomTimeline [data-filter="{kind}"]'
+        pressed = activate_timeline(selector) and page.locator(selector).get_attribute("aria-pressed") == "true"
+        record(f"activity_zone_filter_{kind}", pressed, S.focus())
     ctx.close()
 
 
@@ -1939,9 +1941,7 @@ def scenario_directional_exclusions(browser, base, record, errors):
     pad.push("down")
     check("after-mouse-tab+dpad")
     n_play = len(S.spy()["play"])
-    page.evaluate("""() => { const b = [...document.querySelectorAll('#hand .hand-card-action-btn[data-card-mode="resource"]')]
-      .find(x => x.textContent.trim() === '資源' && !x.disabled); if (b) b.setAttribute('data-lr-mouse-probe', '1'); }""")
-    page.click('[data-lr-mouse-probe="1"]')
+    page.locator('#hand .hand-card-action-btn[data-card-mode="resource"]:enabled').filter(has_not_text="棄置").first.click()
     mouse_play = S.poll(f"__spy.play.length === {n_play + 1} && __spy.play[{n_play}][2] === 'resource'", timeout=3000)
     S.settle()
     pad.push("right")
@@ -2119,9 +2119,7 @@ def scenario_directional_exclusions(browser, base, record, errors):
     S.pad.push("down")
     check("after-mouse-tab+dpad")
     n_play = len(S.spy()["play"])
-    page.evaluate("""() => { const b = [...document.querySelectorAll('#hand .hand-card-action-btn[data-card-mode="resource"]')]
-      .find(x => x.textContent.trim() === '資源' && !x.disabled); if (b) b.setAttribute('data-lr-mouse-probe', '1'); }""")
-    page.click('[data-lr-mouse-probe="1"]')
+    page.locator('#hand .hand-card-action-btn[data-card-mode="resource"]:enabled').filter(has_not_text="棄置").first.click()
     mouse_play = S.poll(f"__spy.play.length === {n_play + 1} && __spy.play[{n_play}][2] === 'resource'", timeout=3000)
     S.settle()
     S.pad.push("right")

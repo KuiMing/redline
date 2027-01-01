@@ -225,10 +225,10 @@ def test_ai_public_window_wiring():
     assert "wantsAiPublicHold" in ui
     app = (_ROOT / "static/app.js").read_text(encoding="utf-8")
     assert "sendAction('ai_public_hold', {enabled: true})" in app
-    notice = _function_body(app, "function renderPeerActionNotice(state) {")
-    assert "RedlineHotSeat?.aiPublicActive?.()" in notice
-    guard = notice.split("RedlineHotSeat?.aiPublicActive?.()", 1)[1].split("return;", 1)[0]
-    assert "closePeerActionNotice(entries)" in guard  # 消耗相同 log，不重播
+    activity = _function_body(app, "function renderRoomActivity(state) {")
+    guard = "if (window.RedlineHotSeat?.aiPublicActive?.()) return;"
+    # 先消耗 log，再跳過時間軸追加；公開視窗關閉後不重播。
+    assert activity.index("roomActivityLog = entries.slice();") < activity.index(guard) < activity.index("RedlineTimeline.append(")
     # 視窗在 1280×720 舞台單位內等比縮放（不是另一套 RWD）
     assert "scale(var(--stage-scale, 1))" in ui
     # 伺服器端：ack／hold 不受「輪到誰」限制，且在 turn gate 之前處理

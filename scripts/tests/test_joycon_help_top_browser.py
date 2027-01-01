@@ -7,7 +7,7 @@ Joy-Con 是 mock bridge WebSocket（synthetic frame，不是實體 Joy-Con 驗�
 驗證：
   1. 說明列（#padHint）在主導覽列下方、隨機購買卡上方的中央，不與導覽、右上操作鈕、隨機購買區標題、購買操作鈕、
      陣營能力、任何購買卡重疊；選了卡之後的「已選 N 張」摘要也不重疊。
-  2. 「請選擇要購買的卡牌」不再出現；「隨機購買區」標題、每張卡與「選擇卡牌」按鈕保留。
+  2. 「請選擇要購買的卡牌」不再出現；「隨機購買區」每張卡顯示可購買或預選與個別差額。
   3. 遊戲中 🎮 鈕不可見，點擊（滑鼠或程式）都不會開啟舊的設定／狀態面板；大廳仍可開啟（非遊戲流程不變）。
   4. Joy-Con 操作本身照常：方向移動焦點、B 選擇購買卡、R 切換區段，說明列跟著更新。
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 import requests
@@ -148,13 +149,16 @@ def test_purchase_screen_help_bar_top_centre_and_no_settings_panel(browser, app_
         assert visible(page, "#factionActionPanel")
         assert visible(page, "#purchaseSelectionControls")
 
-        # 2. 舊的購買提示文字不存在；標題、卡、「選擇卡牌」保留。
+        # 2. 舊的購買提示文字不存在；保留標題與卡，每張卡顯示可購買或預選與個別差額。
         assert page.evaluate("document.getElementById('purchaseSelectionSummary').textContent") == ""
         assert "請選擇要購買的卡牌" not in page.evaluate("document.body.innerText")
         assert page.evaluate("document.querySelector('#randomMarketPanel > .panel-title').textContent.trim()") == "隨機購買區"
         cards = page.evaluate("document.querySelectorAll('#purchaseRandom .purchase-card-item').length")
         assert cards >= 1
-        assert page.evaluate("[...document.querySelectorAll('#purchaseRandom .purchase-card-select-label')].filter(l => l.textContent.trim() === '選擇卡牌').length") == cards
+        labels = page.locator("#purchaseRandom .purchase-card-select-label").all_inner_texts()
+        assert len(labels) == cards
+        for label in labels:
+            assert label == "可購買 · 選入" or re.fullmatch(r"預選 · 差 (?:[1-9]\d*資金(?:、[1-9]\d*宣傳)?|[1-9]\d*宣傳)", label), label
 
         # 1. 說明列在上方中央、不遮擋。
         g = assert_hint_top_centre(page)
@@ -291,23 +295,21 @@ def test_finished_joycon_game_does_not_poll_for_first_help(browser, app_url):
         ctx.close()
 
 
-def test_first_help_does_not_cover_controller_peer_notice(browser, app_url):
+def test_first_help_waits_for_controller_modal_but_not_timeline(browser, app_url):
     """控制器 scope 中不具 modal-overlay class 的視窗也有優先權。"""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720})
     page = ctx.new_page()
     try:
         page.goto(app_url + "/?display=desktop")
         page.evaluate("""() => {
-          gameId = 'peer-notice-help-test';
+          gameId = 'viewer-help-test';
           playerId = 'p1';
           latestLobbyState = {control_mode: 'joycon'};
           document.getElementById('gameShell').style.display = 'block';
           document.querySelectorAll('#gameTabs .game-tab').forEach(tab => {
             tab.classList.toggle('active', tab.dataset.view === 'command');
           });
-          const peer = document.getElementById('peerActionNotice');
-          peer.classList.remove('peer-action-notice-minimized');
-          peer.style.display = 'block';
+          document.getElementById('victoryArtViewer').style.display = 'flex';
           window.lastGameState = {
             game_over: false,
             players: [{id: 'p1', faction: 'aomen', base: '澳門'}],
@@ -316,14 +318,14 @@ def test_first_help_does_not_cover_controller_peer_notice(browser, app_url):
         }""")
         time.sleep(0.3)
         assert not visible(page, "#joyconHelpModal")
-        marker = page.evaluate("localStorage.getItem('redline.joycon-first-command-help.v1:peer-notice-help-test:p1')")
-        assert marker is None
+        marker = "localStorage.getItem('redline.joycon-first-command-help.v1:viewer-help-test:p1')"
+        assert page.evaluate(marker) is None
 
         # 關閉既有視窗後，屬性觀察器會重新檢查，不需等待下一次 server render。
-        page.evaluate("document.getElementById('peerActionNotice').style.display = 'none'")
+        page.evaluate("document.getElementById('victoryArtViewer').style.display = 'none'")
         page.wait_for_selector("#joyconHelpModal", state="visible", timeout=3000)
-        marker = page.evaluate("localStorage.getItem('redline.joycon-first-command-help.v1:peer-notice-help-test:p1')")
-        assert marker == "shown"
+        assert visible(page, "#roomTimeline")
+        assert page.evaluate(marker) == "shown"
     finally:
         ctx.close()
 

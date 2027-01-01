@@ -1954,6 +1954,7 @@ function openMapSocket() {
   };
   socket.onmessage = (event) => {
     const state = JSON.parse(event.data);
+    if (state.type === 'chat') return; // The parent handles chat on its own socket.
     window.lastGameState = state;
     applyGameStateToMap(state);
     try {

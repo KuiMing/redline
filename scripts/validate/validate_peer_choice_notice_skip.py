@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Browser proof: 2026-08-09 使用者要求——武裝系列等卡牌會強制對方進入一個必須立即處理的
-pending choice（例如選擇要棄掉哪張手牌）時，對方畫面應該直接看到選擇視窗，不該先被「其他
-玩家動態」的大型轉播通知疊層蓋住、需要手動縮小通知才能操作。
-
-修法：`static/app.js` `renderPeerActionNotice()` 原本只在 `state.pending_choice.type ===
-'reaction_choice'`（取消反應）時才跳過通知；現在只要 `state.pending_choice.player_id` 是
-自己，不論 choice 的 type/choice_key 是什麼（包含武裝系列的 `armed_target_discard`），一律
-跳過通知直接讓玩家操作。
-"""
+"""武裝系列強制棄牌時，房間動態不應遮住或中斷必要選擇。"""
 from __future__ import annotations
 
 import json
@@ -47,19 +39,25 @@ def run_case(source_name: str) -> Dict[str, Any]:
         # 驗證要測的通知/選擇視窗無關，先關掉才能看清楚底下的畫面（沿用既有 validator 手法）。
         page.evaluate("() => { if (typeof closeEventReveal === 'function') closeEventReveal(); }")
         page.wait_for_timeout(300)
+        # The first state seeds the log. Deliver a fresh peer update while the choice is open.
+        page.locator("#choiceModal").wait_for(state="visible")
+        activity = page.locator('#timelineLog > [data-kind="activity"]')
+        if activity.count():
+            failures.append("historical activity replayed on connect")
+        page.evaluate("""source => {
+            const state = window.lastGameState;
+            const actor = state.players.find(player => player.id !== playerId);
+            renderRoomActivity({...state, action_log: [...state.action_log, `${actor.name} played ${source}`]});
+        }""", source_name)
+        activity.filter(has_text=f"使用了{source_name}").wait_for(state="visible")
         screenshot = RECORD_DIR / f"{source_name}-viewer-sees-choice-directly.png"
         page.screenshot(path=str(screenshot))
 
-        peer_notice_visible = page.evaluate(
-            "() => { const el = document.getElementById('peerActionNotice'); "
-            "return el && getComputedStyle(el).display !== 'none'; }"
-        )
-        if peer_notice_visible:
-            failures.append("peer action notice was shown despite the viewer having a pending choice to resolve")
-
-        body_text = page.locator("body").inner_text()
-        if source_name not in body_text or "棄掉任 1 張牌" not in body_text:
-            failures.append(f"choice prompt for {source_name} not directly visible: {body_text[:300]!r}")
+        prompt = page.locator("#choiceModal").inner_text()
+        if source_name not in prompt or "棄掉任 1 張牌" not in prompt:
+            failures.append(f"choice prompt for {source_name} not directly visible: {prompt[:300]!r}")
+        page.locator("#choiceModalCards .choice-card-btn").first.click(timeout=5000)
+        page.wait_for_function("() => !window.lastGameState.pending_choice", timeout=5000)
 
         if console_errors:
             failures.append(f"console errors: {console_errors}")
@@ -97,8 +95,7 @@ def main() -> None:
         f"Summary: {summary['passed']} passed / {summary['failed']} failed / {summary['total']} total.",
         "",
         "## Scope",
-        "- 對方（有 pending choice 要處理的玩家）畫面應直接顯示選擇視窗，不再被「其他玩家動態」",
-        "  通知疊層擋住、需要先手動縮小通知才能操作。涵蓋武裝系列三張卡牌。",
+        "- 武裝系列三張卡牌：有新動態時仍可直接操作必要棄牌選擇，不需收合側欄。",
         "",
     ]
     for r in results:

@@ -207,7 +207,7 @@ def test_red_army_support_is_never_routed_to_discard(browser, app_url, display):
         label = page.evaluate(
             "document.querySelector('#hand .card[data-card-name=\"紅軍奧援\"] .hand-card-action-btn[data-card-mode=\"resource\"]').textContent.trim()"
         )
-        assert label == "資源", label
+        assert label == "資金+1 宣傳+1", label
         text = hint(page, display)
         assert "棄置" not in text and "X 資源" in text, text
         if display == "living-room":
@@ -215,7 +215,7 @@ def test_red_army_support_is_never_routed_to_discard(browser, app_url, display):
         press(page, "X", after=0.2)
         time.sleep(1.0)
         assert not confirm_open(page), "紅軍奧援 must never open the discard confirm"
-        # X＝既有「資源」鈕（紅軍奧援的 resource 位標示「資源」），不走棄置確認；結算由伺服器依合法性決定。
+        # X＝既有資源鈕（紅軍奧援顯示資源收益），不走棄置確認；結算由伺服器依合法性決定。
         assert plays(page) == [[0, "紅軍奧援", "resource"]], plays(page)
         if display == "living-room":
             assert (pad(page)["livingRoom"]["lastCommand"] or {}).get("cmd") == "cardMode", pad(page)["livingRoom"]

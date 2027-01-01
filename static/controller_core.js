@@ -406,7 +406,6 @@
     { id: 'cardPreviewModal', cancel: ['self'] },
     { id: 'eventRevealModal', cancel: ['self'] },
     { id: 'unavailableActionModal', cancel: ['#closeUnavailableActionModalBtn'] },
-    { id: 'peerActionNotice', cancel: ['#peerActionNoticeMinimizeBtn'] },
     { id: 'purchaseConfirmModal', cancel: ['.modal-cancel-btn'] },
     { id: 'factionActionModal', cancel: ['#closeFactionActionModal'] },
     { id: 'choiceModal', cancel: ['#closeChoiceModal'] },

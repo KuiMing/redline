@@ -53,6 +53,7 @@ describe("reject malformed or unsupported messages", () => {
     {},
     { action: 1 },
     { action: "advance_turn" },
+    { action: "chat", text: "socket event, not a game action" },
     { action: "__proto__" },
     { action: "constructor" },
     { action: "advance", player_id: "p2" },

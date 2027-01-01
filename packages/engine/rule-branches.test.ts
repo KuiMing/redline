@@ -305,6 +305,22 @@ test("賭徒耳語 with one hand card reveals only the top card and keeps the bo
   expect(player.deck.draw_pile).toEqual([bottom, top]);
 });
 
+test("the market projects each viewer's faction restrictions using the payment rules", () => {
+  for (const [id, base, reason] of [
+    ["tibet_dharamsala", "達蘭薩拉", "非暴力"], ["tibet_dehradun", "德拉敦", "印度研究分析室"],
+  ]) {
+    const { game, player } = setup(id, base);
+    game.current_player_index = 0;
+    player.resources = { money: 20, propaganda: 20 };
+    game.purchase_area[6] = reason === "非暴力" ? new Card("武裝者", "armed") : game._make_support_card("東洋奧援");
+    const error = game.project("a").purchase_area_restrictions[6];
+    expect(error).toContain(reason);
+    expect(game.project("r").purchase_area_restrictions[6]).toBeNull();
+    expect(game.buy_cards([0, 6])).toEqual({ error });
+    expect(player.resources).toEqual({ money: 20, propaganda: 20 });
+  }
+});
+
 test("restriction checks do not earn congress credit", () => {
   const peaceful = setup("minyun", "巴黎");
   peaceful.player.hand = [new Card("武裝者", "armed")];

@@ -208,6 +208,8 @@ def main():
             page.locator('#eventRevealModal').click(position={'x': 5, 'y': 5})
             page.locator('#eventRevealModal').wait_for(state='hidden', timeout=5000)
         page.click('#advanceStepBtn')
+        if page.locator('#lrConfirmModal').is_visible():
+            page.locator('#lrConfirmOkBtn').click()
         page.wait_for_function(
             "window.lastGameState?.pending_choice?.choice_key === 'event_discard_self'",
             timeout=10000,

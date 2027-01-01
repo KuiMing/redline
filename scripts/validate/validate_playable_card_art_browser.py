@@ -109,7 +109,7 @@ def main() -> None:
             # getBoundingClientRect() measures the bordered content after the fixed
             # stage scale; allow the two one-pixel borders in the 203 × 125 face.
             hand_ok = hand_ok and abs((item["faceRect"]["width"] / item["faceRect"]["height"]) - (44 / 27)) < 0.03
-        hand_ok = hand_ok and hand_data[0]["buttons"] == ["資源", "行動"] and hand_data[2]["buttons"] == ["棄置", "行動"]
+        hand_ok = hand_ok and hand_data[0]["buttons"] == ["資金+3", "遷移 6 次"] and hand_data[2]["buttons"] == ["棄置", "發動奧援"]
         record("hand_cards_use_half_height_action_and_support_faces", hand_ok, hand_data)
         purchase_data = page.evaluate("""() => {
           const cards = [...document.querySelectorAll('#purchaseStatic .card, #purchaseRandom .card')];

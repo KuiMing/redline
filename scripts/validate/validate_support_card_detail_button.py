@@ -49,7 +49,7 @@ def check(browser):
 
     # 歷程：奧援卡原本有「資源」按鈕（誤導，實際不給資源），2026-07-16 曾改為「詳情」＋
     # 「棄置」；卡面完整顯示 I/II/III 級文字後「詳情」已無存在意義（只做閃爍聚焦），
-    # 2026-07-17 移除。最終狀態：奧援卡＝棄置／行動 兩顆按鈕，非奧援卡＝資源／行動。
+    # 2026-07-17 移除。目前按鈕顯示資源收益或棄置，以及行動效果。
 
     # --- Case 1: 一般奧援卡（臺灣奧援）顯示 棄置＋行動，沒有 資源、沒有 詳情 ---
     page = browser.new_context(viewport={'width': 1280, 'height': 900}).new_page()
@@ -68,7 +68,7 @@ def check(browser):
     record(
         'support_card_shows_discard_and_action_only',
         buttons is not None
-        and [b['text'] for b in buttons] == ['棄置', '行動']
+        and [b['text'] for b in buttons] == ['棄置', '發動奧援']
         and any(b['mode'] == 'resource' and b['text'] == '棄置' for b in buttons),
         {'buttons': buttons},
     )
@@ -151,7 +151,7 @@ def check(browser):
     buttons2 = hand_card_buttons(page2, '紅軍奧援')
     record(
         'red_army_support_card_shows_resource_and_action',
-        buttons2 is not None and [b['text'] for b in buttons2] == ['資源', '行動'],
+        buttons2 is not None and [b['text'] for b in buttons2] == ['資金+1 宣傳+1', '抽牌'],
         {'buttons': buttons2},
     )
     page2.close()
@@ -168,7 +168,7 @@ def check(browser):
     buttons3 = hand_card_buttons(page3, '宣傳家')
     record(
         'non_support_card_keeps_the_resource_button',
-        buttons3 is not None and any(b['mode'] == 'resource' and b['text'] == '資源' for b in buttons3)
+        buttons3 is not None and any(b['mode'] == 'resource' and b['text'] == '宣傳+2' for b in buttons3)
         and not any(b['text'] in ('詳情', '棄置') for b in buttons3),
         {'buttons': buttons3},
     )

@@ -8,6 +8,7 @@ import {
   checkHands,
   dismissAnnouncements,
   dispatch,
+  endAction,
   ready,
   seat,
   settle,
@@ -142,9 +143,10 @@ describe("unmodified browser client", () => {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
-      "/static/app.js?v=faction-status-1", "/static/style.css?v=faction-status-1",
+      "/static/app.js?v=command-center-3", "/static/style.css?v=command-center-3",
+      "/static/room_timeline.js?v=command-center-3", "/static/room_timeline.css?v=command-center-3",
       "/static/hotseat_core.js?v=player-progress-1",
-      "/static/controller_ui.js?v=game-port-2", "/static/hotseat_ui.js?v=room-seats-1",
+      "/static/controller_ui.js?v=command-center-1", "/static/hotseat_ui.js?v=room-seats-1",
     ]));
     if (runtime === "worker") expect(scripts).toContain("/static/room_directory.js?v=room-seats-1");
     const red = page.locator("#factionList button", { hasText: "紅軍" });
@@ -265,14 +267,117 @@ describe("unmodified browser client", () => {
     await host.locator("#lobbyRoster .self", { hasText: "紐約" }).waitFor();
   }, 30_000);
 
+  test("room timeline filters chat and activity without interrupting a turn", async () => {
+    const game = await startGame(browser, server.url, 2, "sample_53");
+    const [red, guest] = game.pages;
+    await settle(game);
+    for (const page of game.pages) {
+      await dismissAnnouncements(page);
+      await page.click('[data-view="command"]');
+    }
+    expect(await guest.innerText(".hud-turn")).toBe("輪到你");
+    expect(await red.innerText(".hud-turn")).toContain("P2");
+    expect(await guest.innerText(".hud-organizations")).not.toContain("P2");
+    expect(await guest.innerText(".hud-organizations")).toContain("P1");
+    expect(await guest.innerText("#victoryProgress")).toContain("只計牆內組織");
+    expect(await guest.innerText("#victoryProgress")).toContain("/14");
+    expect(await red.innerText("#victoryProgress")).toContain("/20");
+    expect(await red.innerText(".hud-chip-resource")).toContain("我 · P1");
+    expect(await red.innerText("#phaseActionMeta")).toContain("等待 P2");
+    expect(await red.innerText('[data-purchase-index="0"]')).toContain("等輪到你再選");
+    await guest.click("#victoryProgress");
+    expect(await guest.innerText("#myFactionBody")).toContain("有效進度");
+    await guest.click('[data-view="command"]');
+    await guest.click("#advanceStepBtn");
+    await guest.locator("#lrConfirmModal").waitFor();
+    await guest.click("#lrConfirmCancelBtn");
+    expect(await guest.innerText("#phaseActionMeta")).not.toContain("下一步：結束行動");
+
+    const state = await view(guest);
+    await red.click("#timelineChat");
+    await red.fill("#timelineInput", "草稿");
+    await guest.fill("#timelineInput", "<b>一起玩</b>");
+    await guest.press("#timelineInput", "Enter");
+    const chat = red.locator('#timelineLog [data-kind="chat"]');
+    await chat.waitFor();
+    expect(await chat.innerText()).toContain("<b>一起玩</b>");
+    expect(await chat.locator("div b").count()).toBe(0);
+    expect(await view(guest)).toEqual(state);
+    await act(game.pages, guest, () => guest.locator('#hand [data-card-mode="resource"]').first().click());
+    await red.locator('#timelineActivity [data-unread]:not(:empty)').waitFor();
+    expect(await red.inputValue("#timelineInput")).toBe("草稿");
+    const activity = red.locator('#timelineLog [data-kind="activity"]');
+    expect(await activity.count()).toBe(0);
+    await red.click("#timelineActivity");
+    expect(await activity.first().innerText()).toContain("P2");
+    expect(await chat.count()).toBe(0);
+    await red.click("#timelineCollapse");
+    expect(await red.innerText("#timelineExpand")).toContain("展開側欄");
+    const emoji = "🙂".repeat(240);
+    await guest.fill("#timelineInput", emoji + "🙂");
+    await guest.press("#timelineInput", "Enter");
+    expect(await guest.inputValue("#timelineInput")).toBe(emoji + "🙂");
+    expect(await guest.isVisible("#timelineLimit")).toBe(true);
+    expect(await guest.isDisabled("#timelineSend")).toBe(true);
+    await guest.fill("#timelineInput", emoji);
+    await guest.click("#timelineSend");
+    await red.locator('#timelineExpand [data-unread="chat"]:not(:empty)').waitFor();
+    await red.click("#timelineExpand");
+    await red.click("#timelineAll");
+    expect(await red.inputValue("#timelineInput")).toBe("草稿");
+    expect(await chat.count()).toBe(2);
+    expect(await red.innerText("#timelineLog > :last-child")).toContain(emoji);
+    const divider = red.locator("#timelineDivider");
+    await divider.press("End");
+    expect(await divider.getAttribute("aria-valuenow")).toBe("440");
+    for (const width of [1280, 844]) {
+      await red.setViewportSize({ width, height: Math.floor(width * 9 / 16) });
+      expect(await red.locator("#roomTimeline").evaluate(pane => {
+        const left = pane.getBoundingClientRect().left;
+        const market = (id: string) => document.querySelector(`#${id} .purchase-card-item`)!.getBoundingClientRect();
+        const random = market("purchaseRandom"), fixed = market("purchaseStatic");
+        return Math.abs(random.left - fixed.left) < 1 && Math.abs(random.width - fixed.width) < 1 &&
+          [...document.querySelectorAll("#hand .card, #purchaseStatic button, #purchaseRandom button")]
+            .every(card => card.getBoundingClientRect().right <= left + 1);
+      })).toBe(true);
+    }
+    await divider.press("Home");
+    expect(await divider.getAttribute("aria-valuenow")).toBe("240");
+
+    await red.click("#timelineActivity");
+    await red.evaluate(`{
+      window.RedlineTimeline.append('chat', 'P2', '較早的訊息');
+      for (let i = 0; i < 199; i++) window.RedlineTimeline.append('activity', 'P2', String(i));
+    }`);
+    const unread = red.locator('#timelineChat [data-unread="chat"]');
+    expect(await unread.textContent()).toBe("1");
+    await red.evaluate("window.RedlineTimeline.append('activity', 'P2', '最後一筆')");
+    expect(await unread.textContent()).toBe("");
+    expect(await activity.count()).toBe(200);
+
+    // A handoff can open a mandatory prompt, so finish the keyboard checks first.
+    await act(game.pages, guest, () => endAction(guest));
+    await settle(game);
+    const handoff = activity.filter({ hasText: "結束回合" });
+    await handoff.waitFor({ state: "attached" });
+    expect(await handoff.innerText()).toContain("P2");
+  }, 45_000);
+
   test("same-name players have distinct turn controls after handoff and reload", async () => {
     const game = await startGame(browser, server.url, 2, "sample_53", false, ["Sam", "Sam"]);
     const [host, guest] = game.pages;
     await settle(game);
     expect(await host.isEnabled("#advanceStepBtn")).toBe(false);
     expect(await guest.isEnabled("#advanceStepBtn")).toBe(true);
-    await dismissAnnouncements(guest);
-    await act(game.pages, guest, () => guest.click("#advanceStepBtn"));
+    for (const [i, sender] of game.pages.entries()) {
+      await dismissAnnouncements(sender);
+      await sender.click('[data-view="command"]');
+      await sender.fill("#timelineInput", "你好");
+      await sender.press("#timelineInput", "Enter");
+      const row = host.locator('#timelineLog [data-kind="chat"] b').nth(i);
+      expect(await row.textContent()).toContain(`Sam（第 ${i + 1} 席）`);
+    }
+    await act(game.pages, guest, () => endAction(guest));
     await settle(game);
     await host.reload();
     await host.waitForFunction(() => window.lastGameState?.game_phase === "main");
@@ -309,7 +414,7 @@ describe("unmodified browser client", () => {
     await settleByPointer(game);
     await dismissAnnouncements(guest);
     await screenshot(guest, "02-resumed");
-    await act(game.pages, guest, () => guest.locator("#advanceStepBtn").click());
+    await act(game.pages, guest, () => endAction(guest));
     const handedOff = await settleByPointer(game);
     expect(handedOff.current_player).toBe("P1");
     await dismissAnnouncements(red);
@@ -321,7 +426,7 @@ describe("unmodified browser client", () => {
     await act(game.pages, red, () => red.locator('#hand [data-card-mode="resource"]').first().click());
     await settleByPointer(game);
     await dismissAnnouncements(red);
-    await act(game.pages, red, () => red.locator("#advanceStepBtn").click());
+    await act(game.pages, red, () => endAction(red));
 
     // Passive survival strategy: spend one card when available, then pass. Only the
     // owner of a pending choice can answer it, including during round settlement.
@@ -339,7 +444,7 @@ describe("unmodified browser client", () => {
           await settleByPointer(game);
           await dismissAnnouncements(actor);
         }
-        await act(game.pages, actor, () => actor.locator("#advanceStepBtn").click());
+        await act(game.pages, actor, () => endAction(actor));
       }
     }
     await settleByPointer(game);
@@ -411,7 +516,7 @@ describe("unmodified browser client", () => {
       expect(await page.locator("#advanceStepBtn").isEnabled()).toBe(page === guest);
     }
     await dismissAnnouncements(guest);
-    await act(next.pages, guest, () => guest.locator("#advanceStepBtn").click());
+    await act(next.pages, guest, () => endAction(guest));
     await settleByPointer(next);
     await dismissAnnouncements(red);
     const redId = await seat(red);
@@ -588,7 +693,7 @@ describe("unmodified browser client", () => {
     await page.locator("#joyconHelpCloseBtn").click();
     await page.locator("#hand .hand-card").first().waitFor();
     await screenshot(page, "handoff-confirmed");
-    await act([page], page, () => page.locator("#advanceStepBtn").click());
+    await act([page], page, () => endAction(page));
     await confirmHandoff(0);
   }, 90_000);
 

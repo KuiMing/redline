@@ -446,7 +446,9 @@ test('focus menu modal sits right under the danger confirm and has a mouse-closa
   assert.equal(scope.id, FOCUS_MENU_ID);
   assert.deepEqual(scope.cancel, ['#lrFocusMenuClose']);
   assert.equal(typeof scope.initial, 'string');
-  assert.equal(C.resolveModalScope(['choiceModal', 'peerActionNotice', FOCUS_MENU_ID]).id, FOCUS_MENU_ID);
+  assert.equal(C.resolveModalScope(['roomTimeline']), null);
+  assert.equal(C.resolveModalScope(['roomTimeline', 'choiceModal']).id, 'choiceModal');
+  assert.equal(C.resolveModalScope(['choiceModal', 'unavailableActionModal', FOCUS_MENU_ID]).id, FOCUS_MENU_ID);
   assert.equal(C.resolveModalScope([FOCUS_MENU_ID, 'lrConfirmModal']).id, 'lrConfirmModal');
 });
 

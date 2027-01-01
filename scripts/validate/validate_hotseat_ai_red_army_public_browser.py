@@ -12,7 +12,7 @@ current_player()／awaiting 狀態、以及伺服器經 WebSocket 傳來的 stat
 2. 紅軍回合結束時，伺服器停在 awaiting_ack（current player 仍是紅軍）；視窗標題「回合結束」，等待期間持續取樣仍是紅軍。
 3. 第一次等待由桌面分頁按「知道了」確認：確認前權威 current player 是紅軍，確認後才換到下一位並出現交接。
 4. 第二次等待不確認：伺服器約 10 秒逾時後才推進；等待期間權威 current player 一直是紅軍。
-5. 視窗開著時「玩家動態」通知沒有顯示；單席位（非客廳輪流）分頁照舊顯示玩家動態。
+5. 視窗開著時不另加 AI 時間軸動態；單席位（非客廳輪流）分頁仍顯示 AI 動態。
 6. 規則結算與下一位玩家流程正確；桌面與客廳（?display=living-room）1280×720 視窗完整置中。
 """
 from __future__ import annotations
@@ -162,14 +162,19 @@ def main() -> None:
             page.wait_for_function("() => window.lastGameState && window.RedlineHotSeat", timeout=20000)
             pages[mode] = page
 
-        # 對照：同一場遊戲、沒有客廳輪流設定的單席位分頁（P2）。AI 行動時它仍照舊顯示「玩家動態」通知，不出現公開視窗。
+        # 對照：同一場遊戲、沒有客廳輪流設定的單席位分頁（P2）。AI 行動時顯示時間軸動態，不出現公開視窗。
         single_ctx = browser.new_context(viewport={"width": 1280, "height": 720})
         single = single_ctx.new_page()
         single.on("console", lambda m: console_errors.append(f"[single] {m.text}") if m.type == "error" else None)
         single.on("pageerror", lambda e: console_errors.append(f"[single] {e}"))
         single.goto(f"{base}/?game_id={game_id}&player_id={p2['player_id']}&resume_token={p2['token']}", wait_until="domcontentloaded")
         single.wait_for_function("() => window.lastGameState", timeout=20000)
-        single_notices: list[dict] = []
+        single_activity: list[dict] = []
+
+        def ai_rows(page):
+            return page.locator('#timelineLog > [data-kind="activity"]').filter(
+                has=page.locator("b", has_text=ai_player.name)
+            )
 
         def hs_state(page) -> dict:
             return page.evaluate("() => window.RedlineHotSeat.getState()")
@@ -257,13 +262,10 @@ def main() -> None:
             pstate = page_state(pages["desktop"])
             hs = hs_state(pages["desktop"])
             view, ai_info = hs["view"], hs["aiPublic"]
-            notice = single.evaluate("""() => ({display: getComputedStyle(document.getElementById('peerActionNotice')).display,
-              player: document.getElementById('peerActionNoticePlayer')?.textContent || '',
-              text: document.getElementById('peerActionNoticeText')?.textContent || '',
-              hotseatMask: document.documentElement.dataset.hotseat || null,
-              aiWindow: !!document.querySelector('#hotseatAiPublic:not([hidden])')})""")
-            if notice["display"] != "none" and "AI 紅軍" in notice["player"]:
-                single_notices.append(notice)
+            if ai_rows(single).last.is_visible():
+                single_activity.append(single.evaluate("""() => ({
+                  hotseatMask: document.documentElement.dataset.hotseat || null,
+                  aiWindow: !!document.querySelector('#hotseatAiPublic:not([hidden])')})"""))
             auth = authority(pages["desktop"])
             human_pending = bool((pstate.get("pending_choice") or {}).get("player_id"))
 
@@ -277,10 +279,7 @@ def main() -> None:
                 snap = {
                     **auth, "t": round(time.time(), 2), "view": view, "actor": hs["actor"],
                     "steps": ai_info["steps"], "text": ai_info["text"],
-                    "peer_notice_display": pages["desktop"].evaluate(
-                        "() => getComputedStyle(document.getElementById('peerActionNotice')).display"),
-                    "peer_notice_text": pages["desktop"].evaluate(
-                        "() => document.getElementById('peerActionNoticeText')?.textContent || ''"),
+                    "ai_activity_rows": ai_rows(pages["desktop"]).count(),
                     "mask_title": pages["desktop"].evaluate("() => document.getElementById('hotseatAiTitle')?.textContent || ''"),
                     "dismiss_hidden": pages["desktop"].evaluate("() => document.getElementById('hotseatAiDismiss').hidden"),
                 }
@@ -310,7 +309,7 @@ def main() -> None:
                 before = {
                     **auth, "view": view, "title": pages["desktop"].evaluate("() => document.getElementById('hotseatAiTitle').textContent"),
                     "dismiss_visible": pages["desktop"].evaluate("() => !document.getElementById('hotseatAiDismiss').hidden"),
-                    "peer_notice_display": pages["desktop"].evaluate("() => getComputedStyle(document.getElementById('peerActionNotice')).display"),
+                    "ai_activity_rows": ai_rows(pages["desktop"]).count(),
                     "living_room": {**authority(pages["living-room"]), **hs_state(pages["living-room"])["aiPublic"]},
                     "ai_status": dict(game.ai_red_army_status or {}),
                 }
@@ -360,7 +359,7 @@ def main() -> None:
         evidence["final_report"] = game.ai_red_army_public_report
         evidence["flow_log_tail"] = flow_log[-12:]
         evidence["server_action_log_tail"] = list(game.action_log[-14:])
-        evidence["single_seat_notices"] = single_notices[:3]
+        evidence["single_seat_activity"] = single_activity[:3]
         evidence["red_current_polls"] = red_current_polls
         evidence["holds"] = holds
         evidence["handoff_followup"] = handoff_followup
@@ -400,14 +399,14 @@ def main() -> None:
     record("no_raw_english_log_in_window", all(
         not __import__("re").search(r"[A-Za-z]{3,}", s["text"]) for s in snapshots
     ), [s["text"][:200] for s in snapshots if __import__("re").search(r"[A-Za-z]{3,}", s["text"])][:2])
-    record("player_activity_notice_not_shown_beside_public_window", all(
-        s["peer_notice_display"] == "none" and not s["peer_notice_text"].strip() for s in snapshots
-    ), [{"display": s["peer_notice_display"], "text": s["peer_notice_text"]} for s in snapshots[:3]])
+    record("no_duplicate_ai_activity_beside_public_window", bool(snapshots) and all(
+        s["ai_activity_rows"] == 0 for s in snapshots
+    ), [s["ai_activity_rows"] for s in snapshots])
     all_lines = [
         line for step in ((evidence.get("final_report") or {}).get("steps") or []) for line in step.get("lines", [])
     ]
-    record("non_hotseat_single_seat_view_still_uses_player_activity_notice", bool(single_notices)
-           and all(n["hotseatMask"] is None and not n["aiWindow"] for n in single_notices), single_notices[:2])
+    record("non_hotseat_single_seat_view_shows_ai_activity", bool(single_activity)
+           and all(n["hotseatMask"] is None and not n["aiWindow"] for n in single_activity), single_activity[:2])
     record("public_report_comes_from_the_game_log", bool(all_lines) and any("AI 紅軍" in line for line in all_lines),
            {"lines": all_lines[:10]})
 
@@ -420,7 +419,7 @@ def main() -> None:
         b = h["before"]
         return (b["server_awaiting_ack"] and is_red(b) and b["ws_state_awaiting_ack"] is not None
                 and b["title"].endswith("回合結束") and b["dismiss_visible"] and b["view"] == "waiting"
-                and b["peer_notice_display"] == "none"
+                and b["ai_activity_rows"] == 0
                 # 整段等待的每一次取樣，權威 current player 都仍是紅軍（Game 物件與 WebSocket state）
                 and all(is_red(x) for x in h["samples"] if x["server_awaiting_ack"])
                 and sum(1 for x in h["samples"] if x["server_awaiting_ack"]) >= 3)

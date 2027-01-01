@@ -5,12 +5,12 @@
 選擇用既有的購買卡 B 勾選；不直接設定 `.rl-pad-focus` 或 `.purchase-card-selected`。
 
 每張購買卡的視覺狀態由實際 computed style 判定：
-  白色遮罩  ＝ `.purchase-card-selected-overlay` 顯示、背景 rgba(255,255,255,0.28)
-  黃色邊框  ＝ 卡牌 `::after` 有 2px 實線 rgb(255,216,61)
+  藍色遮罩  ＝ `.purchase-card-selected-overlay` 顯示、背景 rgba(59,130,246,0.13)
+  黃色邊框  ＝ 卡牌 `::after` 有 2px（客廳版面 3px）實線 rgb(255,216,61)
   中央準星  ＝ 同一個 `::after` 的十字＋圓環 background-image
 預期：
-  已選且已聚焦 → 白罩＋黃框＋準星
-  已選未聚焦   → 只有白罩
+  已選且已聚焦 → 藍罩＋黃框＋準星
+  已選未聚焦   → 只有藍罩
   未選已聚焦   → 只有黃框＋準星
   未選未聚焦   → 都沒有
 且同時最多一組黃框與準星（方向焦點同時只有一張）。
@@ -28,7 +28,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_living_room_controller as vl  # noqa: E402
 from validate_joycon_controller import (  # noqa: E402
-    MOCK_WS, Pad, enable_controller, focus_dom_toward, post_json, start_server,
+    MOCK_WS, Pad, focus_dom_toward, post_json, start_server,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,14 +46,15 @@ CARD_STATES_JS = """() => [...document.querySelectorAll('#purchaseRandom .card, 
     index, zone: card.closest('#purchaseRandom') ? 'random' : 'static', name: card.dataset.cardName,
     selected: card.classList.contains('purchase-card-selected'),
     focused: card.classList.contains('rl-pad-focus'),
-    white: !!ov && ov.display !== 'none' && ov.backgroundColor === 'rgba(255, 255, 255, 0.28)',
-    frame: hasAfter && after.borderTopStyle === 'solid' && after.borderTopWidth !== '0px' && after.borderTopColor === 'rgb(255, 216, 61)',
+    blue: !!ov && ov.display !== 'none' && ov.backgroundColor === 'rgba(59, 130, 246, 0.13)',
+    frame: hasAfter && after.borderTopStyle === 'solid' && after.borderTopColor === 'rgb(255, 216, 61)'
+      && after.borderTopWidth === (document.documentElement.dataset.display === 'living-room' ? '3px' : '2px'),
     crosshair: hasAfter && image.includes('linear-gradient') && image.includes('radial-gradient'),
     afterZ: after.zIndex, overlayZ: ov ? ov.zIndex : null,
   };
 })"""
 
-EXPECTED = {  # (selected, focused) -> (white, frame, crosshair)
+EXPECTED = {  # (selected, focused) -> (blue, frame, crosshair)
     (True, True): (True, True, True),
     (True, False): (True, False, False),
     (False, True): (False, True, True),
@@ -70,14 +71,14 @@ def verdict(states: list[dict]) -> dict:
     for s in states:
         key = (s["selected"], s["focused"])
         kinds.add(key)
-        if (s["white"], s["frame"], s["crosshair"]) != EXPECTED[key]:
-            wrong.append({"card": f"{s['zone']}:{s['name']}", "state": STATE_NAME[key], "got": [s["white"], s["frame"], s["crosshair"]]})
+        if (s["blue"], s["frame"], s["crosshair"]) != EXPECTED[key]:
+            wrong.append({"card": f"{s['zone']}:{s['name']}", "state": STATE_NAME[key], "got": [s["blue"], s["frame"], s["crosshair"]]})
     focused = [s for s in states if s["focused"]]
     frames = [s for s in states if s["frame"]]
     return {
         "ok": not wrong and len(focused) <= 1 and len(frames) <= 1 and len(frames) == len(focused),
         "wrong": wrong, "focused_count": len(focused), "frame_count": len(frames),
-        "crosshair_count": sum(1 for s in states if s["crosshair"]), "white_count": sum(1 for s in states if s["white"]),
+        "crosshair_count": sum(1 for s in states if s["crosshair"]), "blue_count": sum(1 for s in states if s["blue"]),
         "kinds": sorted(STATE_NAME[k] for k in kinds),
         "layering_ok": all(int(s["afterZ"]) > int(s["overlayZ"]) for s in states if s["selected"] and s["focused"]),
     }
@@ -102,7 +103,10 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
                                                 "cards": ["追隨者", "樂捐者", "追隨者"], "turn_phase": "action"})
     assert result.get("success"), result
     context = browser.new_context(viewport={"width": 1280, "height": 720})
-    context.add_init_script(MOCK_WS)
+    # 遊戲內不顯示手把設定，進入遊戲前先啟用 mock bridge。
+    context.add_init_script(MOCK_WS + """
+      localStorage.setItem('redline.controller.v1', JSON.stringify({enabled: true, url: 'ws://127.0.0.1:8000/ws'}));
+    """)
     page = context.new_page()
     page.on("console", lambda m: errors.append(f"[{mode}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[{mode}] {e}"))
@@ -111,18 +115,20 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
     page.wait_for_selector("#gameShell", state="visible", timeout=15000)
     page.evaluate("() => window.closeEventReveal && closeEventReveal()")
     page.wait_for_timeout(400)
-    enable_controller(page)
+    page.wait_for_function("RedlineController.getState().status === 'connected'", timeout=5000)
+    if mode == "living-room":
+        page.evaluate("document.documentElement.dataset.display = 'living-room'; layoutGameShell()")
     pad = Pad(page)
     pad.neutral()
-    session = vl.Session(page, record) if mode == "living-room" else None
+    session = vl.Session(page, record) if page.evaluate("!!RedlineController.getState().livingRoom") else None
 
     stage = page.evaluate("""() => { const s = document.getElementById('designStage'); const r = s.getBoundingClientRect();
       return {w: s.offsetWidth, h: s.offsetHeight, display: document.documentElement.dataset.display || 'desktop', scale: r.width / s.offsetWidth}; }""")
-    record(f"{mode}_stage_is_fixed_1280x720_scaled", stage["w"] == 1280 and stage["h"] == 720, stage)
+    record(f"{mode}_stage_is_fixed_1280x720_scaled", stage["w"] == 1280 and stage["h"] == 720 and stage["display"] == mode, stage)
 
     def focus_card(selector: str, zone: str) -> bool:
         """真實方向輸入把焦點移到指定購買卡。"""
-        if mode == "living-room":
+        if session:
             session.goto_zone(zone)
             for _ in range(10):
                 pad.push("left")
@@ -137,10 +143,8 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
     detail = {}
     for zone, root in (("random", "#purchaseRandom"), ("static", "#purchaseStatic")):
         first = f"{root} .purchase-card-item:nth-child(1) .card"
-        if mode == "living-room":
-            ok = focus_card("0", zone)
-        else:
-            ok = focus_card(first, zone)
+        ok = focus_card("0" if session else first, zone)
+        page.wait_for_timeout(350)
         states0 = page.evaluate(CARD_STATES_JS)
         v0 = verdict(states0)
         focused_name = next((s["name"] for s in states0 if s["focused"]), None)
@@ -153,8 +157,8 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
         s1 = page.evaluate(CARD_STATES_JS)
         v1 = verdict(s1)
         sel = [s for s in s1 if s["selected"]]
-        record(f"{mode}_{zone}_selected_and_focused_shows_white_yellow_frame_and_crosshair",
-               len(sel) == 1 and sel[0]["focused"] and sel[0]["white"] and sel[0]["frame"] and sel[0]["crosshair"] and v1["ok"] and v1["layering_ok"], v1)
+        record(f"{mode}_{zone}_selected_and_focused_shows_blue_overlay_yellow_frame_and_crosshair",
+               len(sel) == 1 and sel[0]["focused"] and sel[0]["blue"] and sel[0]["frame"] and sel[0]["crosshair"] and v1["ok"] and v1["layering_ok"], v1)
         if zone == "random":
             shot(page, f"{mode}_1_selected_and_focused", shots)
 
@@ -164,9 +168,9 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
         v2 = verdict(s2)
         sel2 = [s for s in s2 if s["selected"]]
         foc2 = [s for s in s2 if s["focused"]]
-        record(f"{mode}_{zone}_selected_unfocused_has_white_only_and_unselected_focused_has_frame_and_crosshair_only",
-               len(sel2) == 1 and not sel2[0]["focused"] and sel2[0]["white"] and not sel2[0]["frame"] and not sel2[0]["crosshair"]
-               and len(foc2) == 1 and not foc2[0]["selected"] and not foc2[0]["white"] and foc2[0]["frame"] and foc2[0]["crosshair"]
+        record(f"{mode}_{zone}_selected_unfocused_has_blue_overlay_only_and_unselected_focused_has_frame_and_crosshair_only",
+               len(sel2) == 1 and not sel2[0]["focused"] and sel2[0]["blue"] and not sel2[0]["frame"] and not sel2[0]["crosshair"]
+               and len(foc2) == 1 and not foc2[0]["selected"] and not foc2[0]["blue"] and foc2[0]["frame"] and foc2[0]["crosshair"]
                and v2["ok"] and set(v2["kinds"]) >= {"已選但未聚焦", "未選但已聚焦", "未選且未聚焦"}, v2)
         if zone == "random":
             shot(page, f"{mode}_2_selected_unfocused_and_unselected_focused", shots)
@@ -177,7 +181,7 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
         v3 = verdict(s3)
         sel3 = [s for s in s3 if s["selected"]]
         record(f"{mode}_{zone}_direction_refocus_on_selected_card_restores_all_three_cues_with_single_focus",
-               len(sel3) == 1 and sel3[0]["name"] == focused_name and sel3[0]["focused"] and sel3[0]["white"] and sel3[0]["frame"]
+               len(sel3) == 1 and sel3[0]["name"] == focused_name and sel3[0]["focused"] and sel3[0]["blue"] and sel3[0]["frame"]
                and sel3[0]["crosshair"] and v3["ok"] and v3["focused_count"] == 1 and v3["frame_count"] == 1, v3)
         if zone == "random":
             shot(page, f"{mode}_3_selected_refocused_by_direction", shots)
@@ -189,7 +193,7 @@ def run_mode(browser, base: str, mode: str, record, errors: list[str], shots: li
                and not any(s["selected"] for s in s4) and sum(s["frame"] for s in s4) == 1, verdict(s4))
         detail[zone] = {"first_focus": focused_name, "after_select": v1, "after_move": v2, "after_refocus": v3}
 
-    # 實際購買控制仍可用：選擇仍走既有 checkbox 路徑（selectedPurchaseIndices）
+    # 取消後不應留下任何待購項目。
     record(f"{mode}_no_selection_left_behind", page.evaluate("() => selectedPurchaseIndices.size") == 0)
     context.close()
     return detail

@@ -66,7 +66,7 @@ def main() -> None:
     require("purchase-card-selected-overlay" in app, "selected purchase card overlay is missing")
     require("purchase-card-checkbox" not in app, "legacy purchase checkbox remains in app.js")
     require("purchase-card-checkbox" not in css, "legacy purchase checkbox styles remain")
-    require("background: rgba(255, 255, 255, 0.28)" in css, "selected overlay is not 28% white")
+    require("background: rgba(59, 130, 246, 0.13)" in css, "selected overlay is not 13% blue")
     require(".card.rl-pad-focus::after" in css, "controller focus does not target the controller's rl-pad-focus class")
     require("border: 2px solid #ffd83d" in css, "controller focus is not an opaque yellow border")
     require("background: transparent" in css, "controller focus border interior is not transparent")
@@ -76,7 +76,8 @@ def main() -> None:
     static_pos = html.index('id="controlPanel"')
     hand_pos = html.index('id="handPanel"')
     require(random_pos < static_pos < hand_pos, "command centre DOM order must be random, static, hand")
-    require("half-height-purchase-ui" in html, "static asset cache version was not updated")
+    for asset in ("style.css", "room_timeline.css", "app.js", "room_timeline.js"):
+        require(f'/static/{asset}?v=command-center-3"' in html, f"static asset cache version was not updated: {asset}")
     print("PASS: runtime half-height cards 63/63 and purchase UI source contracts")
 
 

@@ -226,3 +226,85 @@ def test_every_runtime_victory_scope_is_explicitly_supported():
         if condition.get("scope")
     }
     assert scopes <= supported
+
+
+def test_socket_progress_is_seat_only_and_counts_shared_towns_once():
+    from server.main import _player_ws_state
+
+    game, actor, red = make_game("min", include_taiwan=True)
+    ally = game.players[2]
+    ally.name = actor.name
+    actor.organizations = {"福州": 3, "倫敦": 1}
+    ally.organizations = {"廈門": 2, "福州": 1}
+    view = _player_ws_state(game, actor.id)
+    assert view["victory_progress"] == [{
+        "type": "count_and_required", "label": "牆內與牆外組織", "current": 3, "target": 12,
+        "requirements": [{"label": "福州", "met": True}, {"label": "廈門", "met": True}],
+    }]
+    assert all("victory_progress" not in player for player in view["players"])
+    assert view["players"][2]["hand"] == ["未知手牌"] * len(ally.hand)
+    assert _player_ws_state(game, ally.id)["victory_progress"] == [{
+        "type": "count_only", "label": "牆內組織", "current": 2, "target": 14, "requirements": [],
+    }]
+    assert "victory_progress" not in _player_ws_state(game, "unknown")
+    assert "victory_progress" not in game.state(actor.id)
+    assert "victory_progress" not in game.state()
+    assert _player_ws_state(game, red.id)["victory_progress"][1]["type"] == "taiwan_override"
+
+
+def test_progress_requires_both_the_mandatory_town_and_an_outside_alternative():
+    game, actor, _red = make_game("chaoxian")
+    set_orgs(actor, [town for town in inside_towns(game) if town != "延邊"][:12])
+    assert game.project(actor.id)["victory_progress"] == [{
+        "type": "count_and_required", "label": "牆內組織", "current": 12, "target": 12,
+        "requirements": [{"label": "延邊", "met": False}, {"label": "平壤或首爾", "met": False}],
+    }]
+    actor.organizations["延邊"] = 1
+    assert game.victory_engine.evaluate(game) == (False, None)
+    actor.organizations["首爾"] = 1
+    goal, = game.project(actor.id)["victory_progress"]
+    assert goal["current"] == 13
+    assert all(r["met"] for r in goal["requirements"])
+    assert game.victory_engine.evaluate(game) == (True, actor.name)
+    assert game.winner is None
+
+    # A rival with the same name as the saved Red Army result still prevents survival.
+    actor.name = "red_army"
+    game.turn = 21
+    game._check_victory()
+    assert game.project("red")["victory_progress"][0]["current"] == 19
+
+
+def test_progress_keeps_alternative_counts_distinct_from_wan_scope():
+    from server.victory import VictoryEngine
+
+    game, actor, _red = make_game("wan")
+    actor.organizations = {"南陽": 1, "十堰": 3, "上海": 1}
+    wan = {"type": "count_only", "label": "宛地組織", "current": 2, "target": 14, "requirements": []}
+    assert game.project(actor.id)["victory_progress"] == [wan]
+    game.victory_engine = VictoryEngine([{"id": "wan", "win_conditions": [
+        *faction(game, "wan")["win_conditions"], {"type": "map_specific_count", "count": 5},
+    ]}])
+    assert game.project(actor.id)["victory_progress"] == [
+        wan, {"type": "map_specific_count", "label": "全圖組織", "current": 5, "target": 5, "requirements": []},
+    ]
+    assert game.victory_engine.evaluate(game) == (True, actor.name)
+
+
+def test_red_progress_counts_only_settled_survival_rounds_and_applicable_taiwan_override():
+    game, actor, red = make_game()
+    red.organizations = {"臺北": 14, "北京": 1}
+    game.turn = 20
+    survival = {"type": "default_survival", "label": "無人達標的回合", "current": 19, "target": 20, "requirements": []}
+    assert game.project(red.id)["victory_progress"] == [survival]
+    actor.faction_id = "taiwan_blue"
+    assert game.project(red.id)["victory_progress"] == [
+        survival, {"type": "taiwan_override", "label": "臺灣組織", "current": 1, "target": 14, "requirements": []},
+    ]
+    game.turn = 21
+    game._era_turn_preincremented = True
+    assert game.project(red.id)["victory_progress"][0] == survival
+    game._era_turn_preincremented = False
+    game._check_victory()
+    assert game.project(red.id)["victory_progress"][0]["current"] == 20
+    assert game.winner == "red_army"

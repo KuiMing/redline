@@ -1,7 +1,10 @@
 import type { Data } from "./collections.ts";
 import type { Player } from "./models.ts";
-import { contains, entries, integer, isRecord, listOf, lookup, present, sum } from "./collections.ts";
+import { contains, entries, integer, isRecord, listOf, lookup, sum } from "./collections.ts";
 import { type Game } from "./game.ts";
+
+const SURVIVAL_ROUNDS = 20;
+const TAIWAN_OVERRIDE_TARGET = 14;
 
 export const WAN_EXPANSION_TOWNS = new Set([
   "南陽",
@@ -42,53 +45,75 @@ export class VictoryEngine {
     for (const player of game.players) {
       if (this._check_player_conditions(player, game)[0]) return player;
     }
-    return game.turn > 20 ? game.players.find((p) => p.faction_id === "red_army") ?? null : null;
+    return game.turn > SURVIVAL_ROUNDS ? game.players.find((p) => p.faction_id === "red_army") ?? null : null;
+  }
+
+  // Share effective counts and location gates with the view. Survival is a separate fallback.
+  private *_organization_goals(player: Player, game: Game) {
+    const faction = lookup(this.factions, player.faction_id);
+    for (const cond of faction?.win_conditions ?? []) {
+      const type: string = cond.type;
+      let scope: string = cond.scope ?? "牆內";
+      let target: number = cond.count ?? 0;
+      let current: number;
+      let groups: string[][] = [];
+      if (type === "count_only" || type === "count_and_required") {
+        current = this._count_scope(player, scope, game);
+        if (type === "count_and_required") {
+          groups = [
+            ...(cond.required_locations ?? []).map((town: string) => [town]),
+            ...(cond.required_any_of ?? []),
+          ];
+        }
+      } else if (type === "map_specific_count") {
+        scope = "全圖";
+        current = player.total_organizations();
+      } else if (type === "taiwan_override" && player.faction_id === "red_army" && this._taiwan_faction_present(game)) {
+        scope = "臺灣";
+        target = TAIWAN_OVERRIDE_TARGET;
+        current = this._count_taiwan_orgs(player, game);
+      } else {
+        continue;
+      }
+      const requirements = groups.map((towns) => ({
+        towns,
+        met: towns.some((town) => game._shared_org_count(player, town) > 0),
+      }));
+      yield { type, scope, current, target, requirements };
+    }
   }
 
   _check_player_conditions(player: Player, game: Game): [boolean, string | null] {
-    let cond_type;
-    const faction = lookup(this.factions, player.faction_id);
-    if (!present(faction)) {
-      return [false, null];
-    }
-    const conditions = faction.win_conditions ?? [];
-    let met_conditions = 0;
-    for (const cond of conditions) {
-      cond_type = cond.type ?? null;
-      if (cond_type === "count_only") {
-        if (this._count_scope(player, cond.scope ?? "牆內", game) >= (cond.count ?? 0)) {
-          met_conditions += 1;
-        }
-      } else if (cond_type === "count_and_required") {
-        const required = new Set(listOf(cond.required_locations ?? []));
-        const any_of_groups = cond.required_any_of ?? [];
-        if (
-          this._count_scope(player, cond.scope ?? "牆內", game) >= (cond.count ?? 0) &&
-          listOf(required).every((town) => game._shared_org_count(player, town) > 0) &&
-          listOf(any_of_groups).every((group) =>
-            listOf(group).some((town) => game._shared_org_count(player, town) > 0),
-          )
-        ) {
-          met_conditions += 1;
-        }
-      } else if (cond_type === "map_specific_count") {
-        if (player.total_organizations() >= (cond.count ?? 0)) {
-          met_conditions += 1;
-        }
-      } else if (cond_type === "taiwan_override") {
-        if (player.faction_id === "red_army" && present(this._taiwan_faction_present(game))) {
-          if (this._count_taiwan_orgs(player, game) >= 14) {
-            return [true, "red_army"];
-          }
-        }
-      } else if (cond_type === "default_survival") {
-        continue;
+    let met = false;
+    for (const goal of this._organization_goals(player, game)) {
+      if (goal.current >= goal.target && goal.requirements.every((r) => r.met)) {
+        if (goal.type === "taiwan_override") return [true, "red_army"];
+        met = true;
       }
     }
-    if (present(conditions) && met_conditions >= 1) {
-      return [true, player.name];
+    return [met, met ? player.name : null];
+  }
+
+  victory_progress(player: Player, game: Game) {
+    const progress = Array.from(this._organization_goals(player, game), (goal) => ({
+      type: goal.type,
+      label: `${goal.scope}組織`,
+      current: goal.current,
+      target: goal.target,
+      requirements: goal.requirements.map(({ towns, met }) => ({ label: towns.join("或"), met })),
+    }));
+    if (player.faction_id === "red_army") {
+      // The turn counter can advance before mandatory era choices and the victory check.
+      const unsettled = game._era_turn_preincremented || (game.winner && this.evaluate(game) !== player);
+      progress.unshift({
+        type: "default_survival",
+        label: "無人達標的回合",
+        current: Math.max(0, game.turn - 1 - (unsettled ? 1 : 0)),
+        target: SURVIVAL_ROUNDS,
+        requirements: [],
+      });
     }
-    return [false, null];
+    return progress;
   }
 
   condition_progress(player: Player, game: Game) {

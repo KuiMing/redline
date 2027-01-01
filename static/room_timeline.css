@@ -1,0 +1,481 @@
+/* Split only the active command view, inside the existing 1280 × 720 stage. */
+#commandView.active:has(> #roomTimeline) {
+  display: flex;
+}
+
+#commandGrid:has(+ #roomTimeline) {
+  position: relative;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* Keep the two markets aligned. Column six holds a faction action or purchase help. */
+#commandGrid #randomMarketPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) calc((100% - 30px) / 6);
+  grid-template-rows: 30px minmax(0, 1fr);
+  gap: 4px 6px;
+}
+
+#commandGrid #randomMarketPanel > .panel-title,
+#commandGrid .market-bar .panel-title {
+  align-self: center;
+  margin: 0;
+  white-space: nowrap;
+}
+
+#commandGrid .market-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+  min-height: 30px;
+}
+
+#commandGrid #purchaseSelectionControls {
+  min-width: 0;
+  margin: 0 auto;
+  align-items: center;
+}
+
+#commandGrid #purchaseSelectionControls button {
+  flex: none;
+  padding-block: 5px;
+  min-height: 28px;
+}
+
+#commandGrid #purchaseRandom {
+  grid-row: 2;
+  /* A purchase leaves an empty slot until the next refill. */
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+#commandGrid #randomMarketPanel #factionActionPanel,
+#marketGuide {
+  position: static;
+  grid-row: 2;
+  grid-column: 2;
+  width: auto;
+  min-height: 0;
+  padding: 4px 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#marketGuide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.55em;
+  border-radius: 8px;
+  background: #142337;
+  color: #cad9ed;
+  font-size: clamp(12px, 1.25cqw, 14px);
+  line-height: 1.25;
+}
+
+#marketGuide strong {
+  color: #99caff;
+}
+
+#randomMarketPanel:has(#factionActionPanel[style*="display: flex"]) #marketGuide {
+  display: none;
+}
+
+/* A long ability can scroll, but its activation button stays in view. */
+#commandGrid #factionActionPanel {
+  flex-direction: column;
+}
+
+#commandGrid #factionActionPanel #factionActionInfo {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#commandGrid #factionActionButtons {
+  flex: none;
+  margin-top: auto;
+}
+
+html[data-display="living-room"] #commandGrid #factionActionButtons .base-choice-btn {
+  font-size: 16px;
+  padding: 3px 1px;
+}
+
+#commandGrid #factionActionPanel .faction-action-placeholder {
+  padding: 1px 2px;
+  font-size: clamp(11px, 1.25cqw, 13px);
+  line-height: 1.25;
+}
+
+html[data-display="living-room"] #commandGrid :is(#randomMarketPanel, #controlPanel) {
+  padding-block: 4px;
+  row-gap: 2px;
+}
+
+html[data-display="living-room"] #commandGrid #factionActionPanel .faction-action-placeholder {
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+html[data-display="living-room"] #commandGrid #factionActionPanel .panel-title {
+  font-size: 14px;
+}
+
+html[data-display="living-room"] #commandGrid #purchaseSelectionSummary {
+  font-size: clamp(12px, 1.45cqw, 15px);
+}
+
+/* A base choice can list many towns. Give it its own scroll area instead of
+   pushing the static market out of its fixed-height row. */
+#commandGrid #controlPanel {
+  flex-direction: row;
+  gap: 6px;
+}
+
+#commandGrid #purchaseSection {
+  min-width: 0;
+}
+
+#commandGrid #baseSelectionPanel {
+  width: 32%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The living-room view also has less
+   height because the controller hints occupy the bottom of the stage. */
+#commandGrid :is(#purchaseRandom, #purchaseStatic, #hand) {
+  min-width: 0;
+  align-items: center;
+}
+
+#commandGrid :is(#purchaseRandom, #purchaseStatic) .purchase-card-item,
+#commandGrid #hand .hand-card {
+  zoom: 1;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-width: 203px;
+  height: auto;
+  min-height: 0;
+  max-height: 100%;
+}
+
+#commandGrid #hand {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+#commandGrid #hand .hand-card {
+  /* Six cards fit even at the widest pane; longer hands can scroll. */
+  min-width: min(144px, (100% - 30px) / 6);
+}
+
+#commandGrid #hand .business-network-result {
+  flex: 0 0 210px;
+  max-height: 100%;
+  margin: 0;
+  overflow-y: auto;
+}
+
+#commandGrid :is(#purchaseRandom, #purchaseStatic) .card,
+#commandGrid #hand .hand-card > .card-face {
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 203 / 125;
+}
+
+#commandGrid .purchase-card-item {
+  align-self: stretch;
+}
+
+#commandGrid :is(#purchaseRandom, #purchaseStatic) .card {
+  flex: 1;
+  max-height: none;
+}
+
+#commandGrid .hand-caption {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  padding: 3px;
+  background: #0b1423;
+  text-align: center;
+  font-size: clamp(12px, 1.25cqw, 15px);
+  border-top: 2px solid var(--card-accent);
+}
+
+#commandGrid .playable-card-art-load-failed .hand-caption {
+  display: none;
+}
+
+#commandGrid .purchase-card-item .card-face {
+  min-height: 0;
+  height: 100%;
+}
+
+#commandGrid .playable-card-art-image {
+  object-fit: contain;
+}
+
+/* Keep the full printed card for preview. Market thumbnails use readable live
+   text instead of shrinking the printed name, cost and rules along with the art. */
+#commandGrid .purchase-card-item .playable-card-art-image {
+  object-fit: cover;
+}
+
+.market-caption,
+.market-effect {
+  position: absolute;
+  inset-inline: 0;
+  background: #0b1423;
+  color: #d3e1f3;
+  font: 600 clamp(11px, 1.07cqw, 13px)/1.25 'Noto Sans TC', sans-serif;
+  text-align: center;
+  padding: 3px 4px;
+}
+
+.market-caption {
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 1px 4px;
+  align-items: center;
+  color: #ffe0a3;
+  border-top: 2px solid var(--card-accent);
+}
+
+.market-caption strong {
+  color: #f4f8ff;
+  font-size: clamp(12px, 1.25cqw, 15px);
+}
+
+.market-effect {
+  bottom: 0;
+  background: #0a101b;
+  text-wrap: balance;
+}
+
+#commandGrid .purchase-card-select-button {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+#commandGrid .hand-card-action-btn {
+  font-size: clamp(11px, 1.1cqw, 13px);
+  text-wrap: balance;
+}
+
+#roomTimeline {
+  position: relative;
+  flex: none;
+  width: var(--timeline-width, 320px);
+  margin: 6px 6px 6px 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(13, 24, 40, 0.96);
+  border: 1px solid rgba(120, 160, 255, 0.24);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#timelineDivider {
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 12px;
+  background: #162438;
+  border-radius: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+}
+
+#timelineDivider::after {
+  content: '';
+  width: 4px;
+  height: 54px;
+  background: #6984a8;
+  border-radius: 6px;
+}
+
+#timelineDivider:is(:hover, :focus-visible, :active)::after {
+  background: #9cd3ff;
+}
+
+#roomTimeline :is(header, .timeline-filters, .timeline-composer) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#roomTimeline header {
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+#roomTimeline button,
+#timelineInput {
+  font: inherit;
+  color: var(--text-main);
+  background: #0a111d;
+  border: 1px solid #455d79;
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+#timelineLimit {
+  color: #ffb9ba;
+}
+
+#roomTimeline #timelineSend:disabled {
+  background: #38465c;
+  border-color: #536480;
+  cursor: not-allowed;
+}
+
+#timelineInput {
+  min-width: 0;
+  flex: 1;
+}
+
+#roomTimeline button {
+  cursor: pointer;
+  background: #162438;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#roomTimeline button:hover {
+  border-color: #93c5fd;
+}
+
+#roomTimeline :focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+
+#roomTimeline button[data-filter] {
+  flex: 1;
+  padding: 6px 2px;
+}
+
+#roomTimeline button[aria-pressed="true"],
+#roomTimeline #timelineSend {
+  background: #265cc0;
+  border-color: #5286df;
+  color: white;
+}
+
+#roomTimeline [data-unread]:not(:empty) {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 4px;
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: 10px;
+  background: #fde68a;
+  color: #172033;
+  font-size: 11px;
+  line-height: 16px;
+  writing-mode: horizontal-tb;
+}
+
+#timelineLog {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #455d79 transparent;
+  background: #080f1a;
+  padding: 0 10px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+#timelineLog:empty::before {
+  content: '目前沒有訊息';
+  display: block;
+  margin-top: 16px;
+  color: #93a6bd;
+  text-align: center;
+}
+
+#timelineLog > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  white-space: pre-wrap;
+}
+
+#timelineLog time {
+  float: right;
+  margin-left: 6px;
+  font: 12px/1.75 'JetBrains Mono', monospace;
+  color: #93a6bd;
+}
+
+#timelineLog b {
+  color: #a0caff;
+  font-size: 13px;
+}
+
+#timelineLog [data-kind="chat"] b {
+  color: #8ce7cd;
+}
+
+#roomTimeline [hidden],
+#roomTimeline:not(.is-collapsed) #timelineExpand,
+#roomTimeline.is-collapsed > :not(#timelineExpand) {
+  display: none;
+}
+
+#roomTimeline.is-collapsed {
+  width: 46px;
+  padding: 4px;
+  margin-left: 0;
+}
+
+#roomTimeline #timelineExpand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  padding: 0;
+}
+
+#timelineExpand svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  color: #a7d0ff;
+}
+
+#timelineExpand svg:not(:first-child) {
+  margin-top: 14px;
+}
+
+#timelineExpand span:not([data-unread]) {
+  writing-mode: vertical-rl;
+  letter-spacing: 2px;
+}

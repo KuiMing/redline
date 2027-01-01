@@ -415,7 +415,6 @@
     for (const scope of Core.MODAL_SCOPES) {
       const el = document.getElementById(scope.id);
       if (!isShown(el)) continue;
-      if (scope.id === 'peerActionNotice' && el.classList.contains('peer-action-notice-minimized')) continue;
       ids.push(scope.id);
     }
     return ids;
@@ -462,8 +461,6 @@
     } else if (isShown(document.getElementById('lobby'))) {
       roots.push(document.getElementById('lobby'));
     }
-    const peer = document.getElementById('peerActionNotice');
-    if (peer && isShown(peer)) roots.push(peer);
     return roots.filter(Boolean);
   }
 
@@ -1277,7 +1274,10 @@
         // SL 瀏覽焦點：從被聚焦的城鎮（地圖中心）往該方向找最近的地圖目標或控制；遊戲選單按鈕：從按鈕位置出發。
         const origin = browseOrigin(scope) || menuEntryOrigin(scope);
         const from = origin ? origin.key : key;
-        const next = Core.pickDirectional(origin ? [...items.all, origin] : items.all, from, command.dir);
+        // Horizontal hand navigation stops at the last card, not a distant sidebar control.
+        const alongHand = !origin && current?.el?.closest('#hand') && ['left', 'right'].includes(command.dir);
+        const candidates = alongHand ? items.all.filter(item => item.el?.closest('#hand')) : items.all;
+        const next = Core.pickDirectional(origin ? [...candidates, origin] : candidates, from, command.dir);
         if (next && next.key !== from) applyItem(next);
         break;
       }
@@ -1371,8 +1371,8 @@
     const matches = [...host.querySelectorAll(`.hand-card-action-btn[data-card-mode="${mode}"]`)];
     if (matches.length !== 1) return false;
     const btn = matches[0];
-    // 非紅軍奧援的 resource 位是「棄置」，不是資源使用：只接受標示為「資源」的按鈕。
-    if (mode === 'resource' && (btn.textContent || '').trim() !== '資源') return false;
+    // A regular support card uses this slot for discard, which requires confirmation.
+    if (mode === 'resource' && btn.dataset.resourceUse !== 'gain') return false;
     if (!isUsable(btn)) return false;
     btn.click();
     scheduleReconcile();

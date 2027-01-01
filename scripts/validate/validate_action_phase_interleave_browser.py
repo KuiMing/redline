@@ -144,8 +144,7 @@ def main():
         play_first_follower(page)
         state3 = page.evaluate('window.lastGameState')
         me3 = next(pl for pl in state3['players'] if pl['id'] == ally_id)
-        notice = page.locator('#phaseActionNotice')
-        notice_text = notice.inner_text(timeout=2000) if notice.count() and notice.is_visible() else ''
+        notice_text = page.locator('#phaseActionMeta').inner_text()
         page.screenshot(path=str(shots_dir / '04_play_hand_card_after_purchase.png'), full_page=True)
         checks.append({
             'name': '04_can_play_hand_card_again_after_buying',
@@ -182,6 +181,8 @@ def main():
         # 7. 按一次「結束行動」→ 補手牌到 5 張、換下一位玩家、回到 action。
         before_player = state4.get('current_player')
         page.locator('#advanceStepBtn').click(timeout=5000)
+        if page.locator('#lrConfirmModal').is_visible():
+            page.locator('#lrConfirmOkBtn').click(timeout=5000)
         page.wait_for_function('(name) => window.lastGameState && window.lastGameState.current_player !== name', arg=before_player, timeout=15000)
         page.wait_for_timeout(500)
         state5 = page.evaluate('window.lastGameState')
