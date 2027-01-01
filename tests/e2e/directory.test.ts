@@ -354,6 +354,136 @@ describe.runIf(runtime === "worker")("public rooms", () => {
     expect(await seat(page)).toBeFalsy();
   }, 25_000);
 
+  const room = (label: string, human_count: number, ai_red_army: boolean) => ({
+    listing_id: crypto.randomUUID(), label, human_count, human_capacity: ai_red_army ? 3 : 4,
+    ai_red_army, market_mode: ai_red_army ? "sample_53" : "all_cards", requires_red_army: false,
+  });
+
+  test("entry fills every viewport, keeps the art aligned and leaves each control reachable", async () => {
+    const page = await open();
+    const rooms = Array.from({ length: 12 }, (_, i) => room("R" + i, i % 3 + 1, i % 2 === 1));
+    await page.route("**/rooms", route => route.fulfill({ json: { rooms, version: 1000, next_cursor: "more" } }));
+    await page.reload();
+    await expect.poll(() => listed(page).count()).toBe(12);
+    for (const [width, height] of [[1280, 720], [1024, 768], [1920, 1080], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const phone = width === 390;
+      const box = await page.evaluate(() => {
+        const rect = (selector: string) => {
+          const { left, top, right, bottom, width } = document.querySelector(selector)!.getBoundingClientRect();
+          return { left, top, right, bottom, width };
+        };
+        return {
+          stage: rect(".we-stage"), art: rect(".we-art"), floor: rect(".we-floor"), fx: rect("#sfFxCanvas"),
+          wire: rect(".we-wire > svg"), deck: rect(".we-deck"), human: rect("#sfCreateHuman"), ai: rect("#sfCreateAi"),
+          rooms: rect("#onlineRooms"), header: rect("#onlineRooms > header"), code: rect(".sf-path-join"),
+          scroll: rect("#roomsScroll"), settings: rect(".sf-fx-controls"),
+          overflow: Array.from(document.querySelectorAll(".public-room"))
+            .filter(el => el.scrollWidth > el.clientWidth + 1).length,
+          pageWidth: document.documentElement.scrollWidth,
+        };
+      });
+      const at = `${width}×${height}`;
+      // The artwork, the radar canvas and the red line share one rectangle at every size.
+      for (const layer of [box.fx, box.wire]) {
+        for (const side of ["left", "top", "width"] as const) expect(layer[side], at).toBeCloseTo(box.art[side], 0);
+      }
+      expect(box.art.left, at).toBeLessThanOrEqual(0);
+      expect(box.art.right, at).toBeGreaterThanOrEqual(width);
+      expect(box.stage.left, at).toBe(0);
+      expect(box.stage.right, at).toBe(width);
+      // The red line is row 497 of the 1280px wide source and forms the top edge of the panel.
+      expect(Math.abs(box.art.top + box.art.width * 497 / 1280 - box.deck.top), at).toBeLessThan(1.5);
+      expect(box.pageWidth, at).toBe(width);
+      expect(box.overflow, at).toBe(0);
+      expect(box.deck.right, at).toBeLessThanOrEqual(width);
+      expect(box.settings.bottom, at).toBeLessThan(box.deck.top);
+      // Room codes belong to the list header, flush with its right-hand side.
+      expect(box.code.top, at).toBeGreaterThanOrEqual(box.header.top);
+      expect(box.code.bottom, at).toBeLessThanOrEqual(box.header.bottom);
+      expect(box.header.right - box.code.right, at).toBeLessThan(12);
+      if (phone) {
+        expect(box.human.bottom, at).toBeLessThanOrEqual(box.rooms.top);
+      } else {
+        expect(box.art.top, at).toBeLessThan(0.5);
+        expect(Math.abs(box.art.bottom - box.floor.top), at).toBeLessThan(1.5);
+        expect(box.floor.bottom, at).toBeCloseTo(height, 0);
+        expect(box.deck.bottom, at).toBeLessThanOrEqual(height);
+        expect(box.ai.right, at).toBeLessThanOrEqual(box.rooms.left);
+        expect(box.scroll.bottom, at).toBeLessThanOrEqual(box.deck.bottom);
+      }
+      for (const selector of ["#sfCreateHuman", "#sfCreateAi", "#sfRoomCode", "#sfJoinBtn", "#roomsUpdate", "#roomsMore",
+        "#sfFxMotion", '[data-sf-fx-quality="low"]']) {
+        await page.locator(selector).click({ trial: true });
+      }
+      await listed(page).last().click({ trial: true });
+      await listed(page).first().click({ trial: true });
+      await page.evaluate(() => document.querySelector("#lobby")!.scrollTo(0, 0));
+      await screenshot(page, `public-entry-full-${width}`);
+    }
+  }, 40_000);
+
+  test("entry rows, seats and effect settings reflect live state", async () => {
+    const page = await open();
+    // Startup resumes the saved seat and drops one the server does not know, so MINE needs a real seat.
+    await create(page);
+    await page.click("#sfBackBtn");
+    await listed(page).filter({ hasText: "返回原席" }).waitFor();
+    const id = await listed(page).filter({ hasText: "返回原席" }).getAttribute("id");
+    expect(id).toMatch(/^join-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+    const rooms = [{ ...room("MINE", 2, false), listing_id: id!.slice("join-".length) }, room("AI", 1, true)];
+    await page.route("**/rooms", route => route.fulfill({ json: { rooms, version: 1000, next_cursor: null } }));
+    await page.reload();
+    await expect.poll(() => listed(page).count()).toBe(2);
+    const [mine, ai] = [page.locator(".public-room").first(), page.locator(".public-room").last()];
+    expect(await mine.locator("button").innerText()).toBe("返回原席");
+    expect(await ai.locator("button").innerText()).toBe("加入");
+    for (const [row, seats, filled, own, mode, side] of [
+      [mine, 4, 2, 1, "一般", "真人紅軍"], [ai, 3, 1, 0, "簡單", "AI 紅軍"],
+    ] as const) {
+      expect(await row.locator(".room-pips i").count()).toBe(seats);
+      expect(await row.locator(".room-pips i[class]").count()).toBe(filled);
+      expect(await row.locator(".room-pips .me").count()).toBe(own);
+      expect(await row.locator(".room-seats").innerText()).toContain(`${filled} / ${seats}`);
+      expect(await row.locator(".room-mode").innerText()).toBe(mode);
+      expect(await row.locator(".room-side").innerText()).toBe(side);
+    }
+
+    const fx = page.locator("#sfFx");
+    const motion = page.locator("#sfFxMotion");
+    const pulse = () => page.locator(".we-pulse").evaluate(el => getComputedStyle(el).display);
+    const blur = () => page.locator(".we-deck").evaluate(el => getComputedStyle(el).backdropFilter);
+    if (await fx.getAttribute("data-fx") === "fallback") {
+      // Without WebGL2 both settings are disabled and nothing may animate.
+      expect(await motion.isDisabled()).toBe(true);
+      expect(await pulse()).toBe("none");
+    } else {
+      expect(await motion.getAttribute("aria-checked")).toBe("true");
+      expect(await pulse()).not.toBe("none");
+      await motion.click();
+      expect(await motion.getAttribute("aria-checked")).toBe("false");
+      expect(await fx.getAttribute("data-fx-motion")).toBe("off");
+      expect(await pulse()).toBe("none");
+      await page.click('[data-sf-fx-quality="low"]');
+      expect(await page.getAttribute('[data-sf-fx-quality="low"]', "aria-pressed")).toBe("true");
+      expect(await blur()).toBe("none");
+      await page.click('[data-sf-fx-quality="high"]');
+      expect(await blur()).toContain("blur");
+    }
+
+    // Only the entry is responsive; the next step gets the fixed stage back.
+    const stage = () => page.locator("#designStage").evaluate(el => getComputedStyle(el).transform);
+    const viewport = page.locator('meta[name="viewport"]');
+    expect(await stage()).toBe("none");
+    expect(await viewport.getAttribute("content")).toContain("device-width");
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.click("#sfCreateHuman");
+    await page.locator("#sfContinueBtn").waitFor();
+    expect(await stage()).not.toBe("none");
+    expect(await viewport.getAttribute("content")).toBe("width=980");
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("16px");
+  }, 30_000);
+
   test("coalesces pushed versions during reads, reconnects and stops when leaving home", async () => {
     const page = await open();
     let socket: WebSocketRoute;
