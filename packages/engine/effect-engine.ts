@@ -447,14 +447,13 @@ export class EffectEngine {
         followup_target_choice = null;
         if (source_name === "誘導虛耗") {
           targets = listOf(game.players ?? [])
-            .filter(other => other !== player && other?.id != null && present(other.hand))
+            .filter(other => other?.id != null && other.id !== player.id && present(other.hand))
             .map(other => ({ id: other.id, label: other.name ?? String(other.id) }));
-          if (present(player.hand)) targets.push({ id: player.id, label: "自己" });
           if (targets.length) {
             targets.push({ skip: true, label: "不指定" });
             followup_target_choice = {
               choice_key: "bait_exhaustion_target",
-              prompt: "誘導虛耗：可指定 1 位有手牌的玩家，由該玩家選 1 張手牌棄掉。",
+              prompt: "誘導虛耗：可指定 1 位有手牌的其他玩家，由該玩家選 1 張手牌棄掉。",
               targets,
               source_name,
             };

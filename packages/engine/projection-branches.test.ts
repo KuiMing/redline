@@ -538,7 +538,7 @@ test("1294, 1296: recruiting blocks even the otherwise legal 桃園 → 宜蘭 m
   expect(game.move_organization("桃園", "宜蘭")).toEqual({ success: true });
 });
 
-test.each(["自己", "不指定", "不移除", "R", "無手牌"])("誘導虛耗：%s", path => {
+test.each(["僅自己有手牌", "不指定", "不移除", "R", "無手牌"])("誘導虛耗：%s", path => {
   const game = setup();
   const [actor, other] = game.players;
   const bait = card("誘導虛耗");
@@ -549,20 +549,24 @@ test.each(["自己", "不指定", "不移除", "R", "無手牌"])("誘導虛耗�
   expect(game.pending_choice?.choice_key).toBe("optional_trash");
   choose(game, "h", path === "不移除" ? 1 : 0);
   if (path !== "不移除") expect(game.purchase_deck.discard_pile.at(-1)).toBe(bait);
-  if (!["不移除", "無手牌"].includes(path)) {
+  if (path === "R" || path === "不指定") {
     const targets = game.project("h").pending_choice.targets;
     const labels = targets.map((t: { label: string }) => t.label);
-    expect(labels).toEqual([...(other.hand.length ? ["R"] : []), "自己", "不指定"]);
+    expect(labels).toEqual(["R", "不指定"]);
+    if (path === "不指定") {
+      game.pending_choice!.targets.push({ id: actor.id, label: "自己" });
+      expect(game.resolve_pending_choice(actor.id, 2)).toMatchObject({ error: "Invalid target choice" });
+    }
     choose(game, "h", labels.indexOf(path));
     if (path !== "不指定") {
-      const id = path === "自己" ? "h" : "r";
+      const id = "r";
       expect(game.pending_choice).toMatchObject({ choice_key: "bait_exhaustion_target_discard", player_id: id });
       choose(game, id, 0);
     }
   }
   expect(game.pending_choice).toBeNull();
-  expect(actor.hand.map(c => c.name)).toEqual(["自己", "無手牌"].includes(path) ? [] : ["思想家"]);
-  expect(actor.deck.discard_pile.map(c => c.name)).toEqual(path === "不移除" ? ["誘導虛耗"] : path === "自己" ? ["思想家"] : []);
+  expect(actor.hand.map(c => c.name)).toEqual(path === "無手牌" ? [] : ["思想家"]);
+  expect(actor.deck.discard_pile.map(c => c.name)).toEqual(path === "不移除" ? ["誘導虛耗"] : []);
   expect(other.hand.length).toBe(path === "不指定" ? 1 : 0);
   expect(other.deck.discard_pile.length).toBe(path === "R" ? 1 : 0);
 });

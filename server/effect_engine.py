@@ -350,15 +350,13 @@ class EffectEngine:
                     targets = [
                         {'id': other.id, 'label': other.name}
                         for other in game.players
-                        if other is not player and other.id is not None and other.hand
+                        if other.id != player.id and other.id is not None and other.hand
                     ]
-                    if player.hand:
-                        targets.append({'id': player.id, 'label': '自己'})
                     if targets:
                         targets.append({'skip': True, 'label': '不指定'})
                         followup_target_choice = {
                             'choice_key': 'bait_exhaustion_target',
-                            'prompt': '誘導虛耗：可指定 1 位有手牌的玩家，由該玩家選 1 張手牌棄掉。',
+                            'prompt': '誘導虛耗：可指定 1 位有手牌的其他玩家，由該玩家選 1 張手牌棄掉。',
                             'targets': targets,
                             'source_name': source_name,
                         }

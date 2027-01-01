@@ -1538,6 +1538,8 @@ class CardPlayMixin:
             return {'error': 'Invalid target choice'}
         choice_key = choice.get('choice_key')
         if choice_key == 'bait_exhaustion_target':
+            if target_id == player.id:
+                return {'error': 'Invalid target choice'}
             target_player = next((p for p in self.players if getattr(p, 'id', None) == target_id), None)
             if target_player is None:
                 return {'error': 'Target player not found'}
