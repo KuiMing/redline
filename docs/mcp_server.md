@@ -375,7 +375,9 @@ routes (`server/lobby_routes.py`) and the single WebSocket endpoint
   the WebSocket pushes a fresh, viewer-scoped `Game.project(player_id)`
   on connect and after gameplay actions. The view includes the seat's
   `victory_progress` (alternative goals with current counts, targets, and
-  required locations). A browser can also send `{"action":"chat","text":"…"}`.
+  required locations). `purchase_area_restrictions` contains the seat's faction
+  restriction for each market slot, or `null` if none applies.
+  A browser can also send `{"action":"chat","text":"…"}`.
   The room relays `{"type":"chat","player_id":"…","name":"…","text":"…"}`
   to connected seats without changing game state. The MCP client ignores
   these frames; they are not action acknowledgements. The MCP server keeps one live

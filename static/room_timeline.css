@@ -204,6 +204,16 @@ html[data-display="living-room"] #commandGrid #purchaseSelectionSummary {
   padding: 7px 9px;
 }
 
+#timelineLimit {
+  color: #ffb9ba;
+}
+
+#roomTimeline #timelineSend:disabled {
+  background: #38465c;
+  border-color: #536480;
+  cursor: not-allowed;
+}
+
 #timelineInput {
   min-width: 0;
   flex: 1;

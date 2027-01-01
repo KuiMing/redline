@@ -54,9 +54,11 @@ test("a full count is not enough without both the mandatory town and an alternat
   expect(game.victory_engine.evaluate(game)).toBe(actor);
   expect(game.winner).toBeNull();
 
-  // A rival meeting a gate on the final wrap prevents the survival fallback.
+  // Even a rival named like the saved Red Army result prevents the survival fallback.
+  actor.name = "red_army";
   game.turn = 21;
   game._check_victory();
+  expect(game.project("r")).toMatchObject({ winner_player_id: actor.id });
   expect(game.project("r").victory_progress[0].current).toBe(19);
 });
 

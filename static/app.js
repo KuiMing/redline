@@ -1933,7 +1933,8 @@ function purchaseSelectionDetails(state = window.lastGameState || {}) {
   // Set iteration preserves the order in which the player selected cards.  The
   // server applies the same submitted order when sharing propaganda in a batch.
   const indices = [...selectedPurchaseIndices]
-    .filter(index => Number.isInteger(index) && index >= 0 && index < (state.purchase_area || []).length);
+    .filter(index => Number.isInteger(index) && index >= 0 && index < (state.purchase_area || []).length
+      && !state.purchase_area_restrictions?.[index]);
   const me = (state.players || []).find(player => player.id === playerId) || null;
   const policy = state.purchase_payment_policy || {};
   const flexible = policy.active === true
@@ -2002,6 +2003,8 @@ function observeTurn(state) {
     const names = result.purchased_cards.join('、');
     turnContext.receipts.push(`${names}｜${purchaseCostText(result.payment)} → 棄牌堆`);
   }
+  // Cancellable card choices temporarily remove the card. Only a settled hand counts as a play.
+  if (state.pending_choice) return;
   if (me.hand?.length !== turnContext.initialHand?.length
     || me.hand?.some((card, index) => card !== turnContext.initialHand[index])
     || state.faction_action_used || state.red_army_action_count || turnContext.receipts.length) {
@@ -2047,7 +2050,9 @@ function actionHint(state, selection) {
     return `還差 ${purchaseShortfall(total, me)}，${hasHand ? '可出牌或調整選擇' : '請調整選擇'}。`;
   }
   if (state.pending_topdeck_uses && state.topdeck_candidates_count) return '可按「卡牌置頂」選擇剛買的牌。';
-  if (me?.moves_left) return '還有移動點，可到戰略地圖遷移組織。';
+  if (me?.moves_left && Object.keys(state.map?.legal_organization_moves || {}).length) {
+    return '還有移動點，可到戰略地圖遷移組織。';
+  }
   if (me?.resources?.money || me?.resources?.propaganda) return hasHand
     ? '可先選購卡牌，或繼續出牌累積資源。' : '可選購卡牌；不用剩餘資源就結束行動。';
   if (!hasHand) return '手牌已用完，確認其他行動後可結束行動。';
@@ -4903,11 +4908,13 @@ function renderRoomActivity(state) {
   for (const raw of entries.slice(start)) {
     const text = raw.replace(/^\[Turn \d+\]\s*/, '');
     // Legacy entries have names, not IDs. Never attribute an ambiguous line to a peer.
-    const matches = players.filter(p => p.name && text.startsWith(p.name));
+    const endTurnName = text.match(/^End of turn for (.+)$/)?.[1];
+    const matches = players.filter(p => p.name && (endTurnName ? p.name === endTurnName : text.startsWith(p.name)));
     if (matches.length !== 1 || matches[0].id === playerId) continue;
     const actor = matches[0];
-    const localized = localizePeerActionNoticeText({ actor, text, playerNames });
-    window.RedlineTimeline.append('activity', actor.name, localized.slice(actor.name.length).trim());
+    const detail = endTurnName ? '結束回合'
+      : localizePeerActionNoticeText({ actor, text, playerNames }).slice(actor.name.length).trim();
+    window.RedlineTimeline.append('activity', actor.name, detail);
   }
 }
 
@@ -5212,8 +5219,11 @@ async function render(state) {
       if (Number(purchaseCost.money || 0) > 0) costParts.push(`${purchaseCost.money}資金`);
       if (Number(purchaseCost.propaganda || 0) > 0) costParts.push(`${purchaseCost.propaganda}宣傳`);
       const costText = costParts.length ? costParts.join(' + ') : '免費';
-      const canSelect = !isDisruptionOnly && inPurchasePhase && isMyPurchaseTurn && !hasMyPendingChoice && (!isStatic || (staticSupply != null && staticSupply > 0));
-      const selectTitle = isDisruptionOnly
+      const restriction = state.purchase_area_restrictions?.[i];
+      const soldOut = isStatic && !(staticSupply > 0);
+      const blocked = isDisruptionOnly || soldOut || !!restriction;
+      const canSelect = !blocked && inPurchasePhase && isMyPurchaseTurn && !hasMyPendingChoice;
+      const selectTitle = restriction || (isDisruptionOnly
         ? '分神／內鬥不可直接購買，只能透過能力或卡牌效果放入牌庫。'
         : !inPurchasePhase
           ? '目前不是行動階段，無法購買。'
@@ -5221,9 +5231,9 @@ async function render(state) {
             ? '等待當前玩家購買。'
             : hasMyPendingChoice
               ? '請先處理目前待選擇效果。'
-              : isStatic && (staticSupply == null || staticSupply <= 0)
+              : soldOut
                 ? '常設供應已售完'
-                : `選擇此卡（${costText}）`;
+                : `選擇此卡（${costText}）`);
       const variantInfo = (state.purchase_area_variants || [])[i] || null;
       let isSelected = selectedPurchaseIndices.has(i);
       if (isSelected && !canSelect) {
@@ -5233,8 +5243,8 @@ async function render(state) {
       const payment = state.purchase_area_payments?.[i] || purchaseCost;
       const shortfall = purchaseShortfall(payment, me);
       const offer = shortfall ? `選入 · 差 ${shortfall}` : '可負擔 · 選入';
-      const soldOut = isStatic && !staticSupply;
       const reason = isDisruptionOnly ? '不可買 · 效果限定' : soldOut ? '已售完'
+        : restriction ? `不可買 · ${restriction.split('：')[0]}`
         : !isMyPurchaseTurn ? '等輪到你再選' : hasMyPendingChoice ? '先完成選擇' : '尚未開放購買';
       const buttonLabel = canSelect ? (isSelected ? '取消選擇' : offer) : reason;
       const remainingHtml = isStatic
@@ -5246,8 +5256,8 @@ async function render(state) {
             ${renderCardFace(card, 'purchase', isStatic, true, isStatic ? staticSupply : null, variantInfo)}
             <span class="purchase-card-selected-overlay" aria-hidden="true"></span>
           </div>
-          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}${isDisruptionOnly || soldOut ? ' purchase-blocked' : ''}" type="button" data-purchase-index="${i}" data-offer="${escapeHtml(offer)}" aria-label="${escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
-            <span class="purchase-card-select-label">${buttonLabel}</span>
+          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}${blocked ? ' purchase-blocked' : ''}" type="button" data-purchase-index="${i}" data-offer="${escapeHtml(offer)}" aria-label="${escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
+            <span class="purchase-card-select-label">${escapeHtml(buttonLabel)}</span>
             ${remainingHtml}
           </button>
         </div>`;

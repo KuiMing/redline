@@ -104,7 +104,7 @@ export class VictoryEngine {
     }));
     if (player.faction_id === "red_army") {
       // The turn counter can advance before mandatory era choices and the victory check.
-      const unsettled = game._era_turn_preincremented || (game.winner && game.winner !== "red_army");
+      const unsettled = game._era_turn_preincremented || (game.winner && this.evaluate(game) !== player);
       progress.unshift({
         type: "default_survival",
         label: "無人達標的回合",

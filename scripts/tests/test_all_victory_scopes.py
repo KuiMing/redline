@@ -268,7 +268,8 @@ def test_progress_requires_both_the_mandatory_town_and_an_outside_alternative():
     assert game.victory_engine.evaluate(game) == (True, actor.name)
     assert game.winner is None
 
-    # A rival meeting a gate on the final wrap prevents the survival fallback.
+    # A rival with the same name as the saved Red Army result still prevents survival.
+    actor.name = "red_army"
     game.turn = 21
     game._check_victory()
     assert game.project("red")["victory_progress"][0]["current"] == 19

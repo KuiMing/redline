@@ -26,6 +26,21 @@ def card_names(cards):
     return [getattr(card, 'name', str(card)) for card in cards]
 
 
+def test_projected_faction_blocks_match_payment_rejection_for_funded_batches():
+    for faction, base, reason in [
+        ("tibet_dharamsala", "達蘭薩拉", "非暴力"), ("tibet_dehradun", "德拉敦", "印度研究分析室"),
+    ]:
+        game = make_purchase_game()
+        player = game.current_player()
+        player.faction_id, player.base = faction, base
+        player.resources = {"money": 20, "propaganda": 20}
+        game.purchase_area[6] = Card("武裝者", "armed") if reason == "非暴力" else game._make_support_card("東洋奧援")
+        error = game.project(player.id)["purchase_area_restrictions"][6]
+        assert reason in error
+        assert game.buy_cards([0, 6]) == {"error": error}
+        assert player.resources == {"money": 20, "propaganda": 20}
+
+
 def test_buy_cards_purchases_static_and_random_cards_as_one_batch():
     game = make_purchase_game()
     player = game.current_player()

@@ -21,21 +21,25 @@ class VictoryEngine:
         return set(towns_by_ruler.get(ruler, []))
 
     def evaluate(self, game):
+        seat, winner = self._winning_seat(game)
+        return seat is not None, winner
+
+    def _winning_seat(self, game):
         # 1. Evaluate explicit faction conditions first. The turn-20 Red Army rule
         # is a survival fallback, not a priority override: if a non-red faction
         # still satisfies its condition at the round-wrap check, that faction wins.
         for player in game.players:
             win, winner = self._check_player_conditions(player, game)
             if win:
-                return True, winner
+                return player, winner
 
         # 2. Red Army default survival (turn 20 rule)
         if game.turn > SURVIVAL_ROUNDS:
             red_player = next((p for p in game.players if p.faction_id == "red_army"), None)
             if red_player:
-                return True, "red_army"
+                return red_player, "red_army"
 
-        return False, None
+        return None, None
 
     def _organization_goals(self, player, game):
         """Share counts and gates with the view; survival is a separate fallback."""
@@ -78,7 +82,7 @@ class VictoryEngine:
         progress = []
         if player.faction_id == "red_army":
             # The turn counter can advance before mandatory era choices and the victory check.
-            unsettled = game._era_turn_preincremented or (game.winner and game.winner != "red_army")
+            unsettled = game._era_turn_preincremented or (game.winner and self._winning_seat(game)[0] is not player)
             progress.append({
                 "type": "default_survival",
                 "label": "無人達標的回合",

@@ -120,6 +120,7 @@ test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", a
   expect(await page.innerText("#phaseActionMeta")).toContain("資源足夠");
   await page.click("#openPurchaseConfirmBtn");
   expect(await page.innerText("#purchaseConfirmModal")).toContain("棄牌堆");
+  expect(await page.innerText("#purchaseConfirmModal")).toContain("置頂");
   await page.click("#purchaseConfirmModal .modal-cancel-btn");
   expect(await page.isVisible("#purchaseReceipt")).toBe(false);
   await page.click("#openPurchaseConfirmBtn");
@@ -136,6 +137,48 @@ test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", a
   await page.click("#advanceStepBtn");
   expect(await page.isVisible("#lrConfirmModal")).toBe(false);
   await revision(page, 3);
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("cancelled first play restores the end warning without undoing an earlier committed play", async () => {
+  const { page, me, errors } = await deal(browser, server.url, ["情報網", "樂捐者"], "liberals");
+  me().resources = { money: 0, propaganda: 0 };
+  async function cancelIntel(next: number) {
+    await page.click(`${handCard(0)} [data-card-mode="action"]`);
+    await page.locator("#choiceModalCards button").first().click();
+    await page.locator(".multi-target-choice").first().waitFor();
+    await page.click("#closeChoiceModal");
+    await revision(page, next);
+    expect(me().hand[0].name).toBe("情報網");
+    await page.click("#advanceStepBtn");
+  }
+  await cancelIntel(3);
+  expect(await page.innerText("#lrConfirmInfo")).toContain("還有 2 張手牌");
+  await page.click("#lrConfirmCancelBtn");
+  await page.click(`${handCard(1)} [data-card-mode="action"]`);
+  await revision(page, 4);
+  await cancelIntel(7);
+  expect(await page.isVisible("#lrConfirmModal")).toBe(false);
+  await revision(page, 8);
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("faction-blocked cards stay red when funded and movement needs a legal origin", async () => {
+  const { page, session, me, errors } = await deal(browser, server.url, ["交通經驗丙"]);
+  const game = session.game;
+  game.purchase_area[6] = game._make_support_card("東洋奧援");
+  me().resources = { money: 20, propaganda: 20 };
+  await page.click(`${handCard(0)} [data-card-mode="action"]`);
+  await revision(page, 1);
+  expect(me().moves_left).toBeGreaterThan(0);
+  expect((await view(page)).map.legal_organization_moves).toEqual({});
+  expect(await page.innerText("#phaseActionMeta")).not.toContain("遷移");
+  const blocked = page.locator('[data-purchase-index="6"].purchase-blocked');
+  expect(await blocked.isDisabled()).toBe(true);
+  expect(await blocked.innerText()).toContain("印度研究分析室");
+  expect(await page.isDisabled("#openPurchaseConfirmBtn")).toBe(true);
+  await page.click("#advanceStepBtn");
+  expect(await page.innerText("#lrConfirmInfo")).toContain("移動 2");
   expect(errors).toEqual([]);
 }, 30_000);
 

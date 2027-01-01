@@ -108,7 +108,7 @@ def main() -> None:
         page.screenshot(path=str(RECORD_DIR / "peer_action_notice_before_turn_handoff.png"))
 
         page.locator("#timelineCollapse").click()
-        logs += [f"{red['name']} 結束回合", f"{green['name']} played 追隨者"]
+        logs += [f"[Turn 1] End of turn for {red['name']}", f"{green['name']} played 追隨者"]
         handoff = render_activity(green, logs)
         record(
             "handoff_retains_peer_actions_without_expanding_or_echoing_own_play",

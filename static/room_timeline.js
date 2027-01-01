@@ -21,8 +21,9 @@
       <button type="button" id="timelineChat" data-filter="chat">聊天<span data-unread="chat"></span></button>
     </div>
     <div id="timelineLog" role="log" tabindex="0" data-controller-skip></div>
+    <div id="timelineLimit" role="status" hidden>訊息最多 240 字元，請縮短後再送出。</div>
     <div class="timeline-composer">
-      <input id="timelineInput" type="text" maxlength="240" autocomplete="off" aria-label="房間訊息"
+      <input id="timelineInput" type="text" autocomplete="off" aria-label="房間訊息" aria-describedby="timelineLimit"
              placeholder="輸入訊息" enterkeyhint="send" data-controller-skip>
       <button type="button" id="timelineSend" data-controller-skip>送出</button>
     </div>
@@ -35,6 +36,7 @@
   const log = pane.querySelector('#timelineLog');
   const input = pane.querySelector('#timelineInput');
   const send = pane.querySelector('#timelineSend');
+  const limit = pane.querySelector('#timelineLimit');
   const collapse = pane.querySelector('#timelineCollapse');
   const expand = pane.querySelector('#timelineExpand');
   const divider = pane.querySelector('#timelineDivider');
@@ -91,6 +93,7 @@
       button.setAttribute('aria-pressed', String(button.dataset.filter === kind));
     }
     pane.querySelector('.timeline-composer').hidden = kind === 'activity';
+    checkDraft();
     log.setAttribute('aria-label', labels[kind]);
     log.replaceChildren(...rows.filter(row => matches(row.dataset.kind)));
     following = true;
@@ -129,14 +132,24 @@
     }
   }
 
+  // HTML maxlength counts UTF-16 units, but room sockets count trimmed Unicode code points.
+  function checkDraft() {
+    const tooLong = [...input.value.trim()].length > 240;
+    limit.hidden = !tooLong || filter === 'activity';
+    send.disabled = tooLong;
+    input.setAttribute('aria-invalid', String(tooLong));
+    return !tooLong;
+  }
+
   function sendDraft() {
     const text = input.value.trim();
-    if (composing || !text) return;
+    if (composing || !text || !checkDraft()) return;
     if (window.sendRoomChat?.(text) === true) input.value = '';
     if (document.activeElement === send) input.focus({ preventScroll: true });
   }
   input.addEventListener('compositionstart', () => { composing = true; });
-  input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('compositionend', () => { composing = false; checkDraft(); });
+  input.addEventListener('input', () => { if (!composing) checkDraft(); });
   input.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
