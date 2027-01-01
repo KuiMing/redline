@@ -11,44 +11,100 @@
   container-type: inline-size;
 }
 
-/* Reserve space for the actual controls instead of overlaying the fifth card. */
+/* Keep the two markets aligned. Column six holds a faction action or purchase help. */
 #commandGrid #randomMarketPanel {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
-  row-gap: 4px;
-  --faction-ability-w: clamp(180px, 22cqw, 280px);
+  grid-template-columns: minmax(0, 5fr) calc((100% - 30px) / 6);
+  grid-template-rows: 30px minmax(0, 1fr);
+  gap: 4px 6px;
 }
 
-#commandGrid #randomMarketPanel > .panel-title {
+#commandGrid #randomMarketPanel > .panel-title,
+#commandGrid .market-bar .panel-title {
   align-self: center;
-  margin: 0 12px 0 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+#commandGrid .market-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+  min-height: 30px;
 }
 
 #commandGrid #purchaseSelectionControls {
-  position: static;
-  grid-column: 2 / -1;
   min-width: 0;
-  margin: 0;
+  margin: 0 auto;
+  align-items: center;
 }
 
 #commandGrid #purchaseSelectionControls button {
   flex: none;
+  padding-block: 5px;
+  min-height: 28px;
 }
 
 #commandGrid #purchaseRandom {
-  grid-column: 1 / 3;
   grid-row: 2;
+  /* A purchase leaves an empty slot until the next refill. */
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
 }
 
-#commandGrid #randomMarketPanel #factionActionPanel {
+#commandGrid #randomMarketPanel #factionActionPanel,
+#marketGuide {
   position: static;
   grid-row: 2;
-  grid-column: 3;
-  margin-left: 6px;
-  padding: 2px 4px;
+  grid-column: 2;
+  width: auto;
+  min-height: 0;
+  padding: 4px 6px;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+
+#marketGuide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.55em;
+  border-radius: 8px;
+  background: #142337;
+  color: #cad9ed;
+  font-size: clamp(12px, 1.25cqw, 14px);
+  line-height: 1.25;
+}
+
+#marketGuide strong {
+  color: #99caff;
+}
+
+#randomMarketPanel:has(#factionActionPanel[style*="display: flex"]) #marketGuide {
+  display: none;
+}
+
+/* A long ability can scroll, but its activation button stays in view. */
+#commandGrid #factionActionPanel {
+  flex-direction: column;
+}
+
+#commandGrid #factionActionPanel #factionActionInfo {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#commandGrid #factionActionButtons {
+  flex: none;
+  margin-top: auto;
+}
+
+html[data-display="living-room"] #commandGrid #factionActionButtons .base-choice-btn {
+  font-size: 16px;
+  padding: 3px 1px;
 }
 
 #commandGrid #factionActionPanel .faction-action-placeholder {
@@ -57,9 +113,14 @@
   line-height: 1.25;
 }
 
-html[data-display="living-room"] #commandGrid #randomMarketPanel {
+html[data-display="living-room"] #commandGrid :is(#randomMarketPanel, #controlPanel) {
   padding-block: 4px;
   row-gap: 2px;
+}
+
+html[data-display="living-room"] #commandGrid #factionActionPanel .faction-action-placeholder {
+  font-size: 16px;
+  line-height: 1.15;
 }
 
 html[data-display="living-room"] #commandGrid #factionActionPanel .panel-title {
@@ -133,6 +194,30 @@ html[data-display="living-room"] #commandGrid #purchaseSelectionSummary {
   aspect-ratio: 203 / 125;
 }
 
+#commandGrid .purchase-card-item {
+  align-self: stretch;
+}
+
+#commandGrid :is(#purchaseRandom, #purchaseStatic) .card {
+  flex: 1;
+  max-height: none;
+}
+
+#commandGrid .hand-caption {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  padding: 3px;
+  background: #0b1423;
+  text-align: center;
+  font-size: clamp(12px, 1.25cqw, 15px);
+  border-top: 2px solid var(--card-accent);
+}
+
+#commandGrid .playable-card-art-load-failed .hand-caption {
+  display: none;
+}
+
 #commandGrid .purchase-card-item .card-face {
   min-height: 0;
   height: 100%;
@@ -140,6 +225,55 @@ html[data-display="living-room"] #commandGrid #purchaseSelectionSummary {
 
 #commandGrid .playable-card-art-image {
   object-fit: contain;
+}
+
+/* Keep the full printed card for preview. Market thumbnails use readable live
+   text instead of shrinking the printed name, cost and rules along with the art. */
+#commandGrid .purchase-card-item .playable-card-art-image {
+  object-fit: cover;
+}
+
+.market-caption,
+.market-effect {
+  position: absolute;
+  inset-inline: 0;
+  background: #0b1423;
+  color: #d3e1f3;
+  font: 600 clamp(11px, 1.07cqw, 13px)/1.25 'Noto Sans TC', sans-serif;
+  text-align: center;
+  padding: 3px 4px;
+}
+
+.market-caption {
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 1px 4px;
+  align-items: center;
+  color: #ffe0a3;
+  border-top: 2px solid var(--card-accent);
+}
+
+.market-caption strong {
+  color: #f4f8ff;
+  font-size: clamp(12px, 1.25cqw, 15px);
+}
+
+.market-effect {
+  bottom: 0;
+  background: #0a101b;
+  text-wrap: balance;
+}
+
+#commandGrid .purchase-card-select-button {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+#commandGrid .hand-card-action-btn {
+  font-size: clamp(11px, 1.1cqw, 13px);
+  text-wrap: balance;
 }
 
 #roomTimeline {
@@ -320,15 +454,28 @@ html[data-display="living-room"] #commandGrid #purchaseSelectionSummary {
 
 #roomTimeline #timelineExpand {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: 5px;
   flex: 1;
   padding: 0;
-  writing-mode: vertical-rl;
-  letter-spacing: 2px;
 }
 
-#timelineExpand [data-unread] {
-  letter-spacing: normal;
+#timelineExpand svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  color: #a7d0ff;
+}
+
+#timelineExpand svg:not(:first-child) {
+  margin-top: 14px;
+}
+
+#timelineExpand span:not([data-unread]) {
+  writing-mode: vertical-rl;
+  letter-spacing: 2px;
 }

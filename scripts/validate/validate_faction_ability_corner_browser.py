@@ -2,12 +2,12 @@
 """正式 Browser proof：指揮中心「陣營能力」位於右上角、隨機購買區最右邊。
 
 幾何全部取自真實頁面（getBoundingClientRect），固定 1280×720 舞台等比例縮放：
-  1. 陣營能力面板在隨機購買區內，貼齊右上角（右緣、上緣與隨機購買區同一側）。
+  1. 陣營能力面板在隨機購買區內、標題列下方靠右；唯一的購買操作列在兩區之間的常設購買區標題列。
   2. 面板在五張隨機購買卡的右邊，與五張卡、卡下方的選擇按鈕、購買操作列、結束行動、分頁、HUD 完全不重疊。
-  3. 能力說明與發動按鈕完整可見（沒有被裁切）；字級可讀。
+  3. 能力說明可完整閱讀（長文可在說明區內捲動）；發動按鈕固定可見，字級可讀。
   4. 面板不在常設購買區；常設六張卡、隨機五張卡的位置與面板顯示與否無關（沒有版面位移）。
   5. 發動按鈕仍會開啟既有流程（澳門：賭徒耳語視窗）。
-  6. 桌面與客廳（?display=living-room）兩種顯示；覆蓋澳門、改革開放派、自由派、民族祭儀各族（能力說明長度不同）。
+  6. 桌面與客廳（data-display="living-room"）兩種版面；覆蓋澳門、改革開放派、自由派、民族祭儀各族（能力說明長度不同）。
 """
 from __future__ import annotations
 
@@ -58,19 +58,37 @@ GEOMETRY_JS = """() => {
     hand: document.getElementById('handPanel'),
     staticPanel: document.getElementById('controlPanel'),
   };
+  const bar = others.controls?.closest('#purchaseSection > .market-bar');
+  const title = bar?.querySelector('.panel-title');
+  const canReadDescription = () => {
+    if (!visible(description) || info.clientHeight < parseFloat(getComputedStyle(description).lineHeight)
+        || info.scrollWidth > info.clientWidth + 1 || rect(description).top < rect(info).top - 1) return false;
+    if (rect(description).bottom <= rect(info).bottom + 1) return true;
+    if (!['auto', 'scroll'].includes(getComputedStyle(info).overflowY)) return false;
+    const start = info.scrollTop;
+    const buttonTop = rect(button)?.top;
+    info.scrollTop = info.scrollHeight;
+    const reachedEnd = rect(description).bottom <= rect(info).bottom + 1 && rect(button)?.top === buttonTop;
+    info.scrollTop = start;
+    return reachedEnd;
+  };
   return {
     stage: {w: stage.offsetWidth, h: stage.offsetHeight, scale, display: document.documentElement.dataset.display || 'desktop'},
     panelVisible: visible(panel),
     panelParent: panel.parentElement && panel.parentElement.id,
     insideStaticPanel: !!document.querySelector('#controlPanel #factionActionPanel'),
     panel: inStage(rect(panel)), market: inStage(rect(market)),
+    marketTitle: inStage(rect(market.querySelector(':scope > .panel-title'))),
+    controlsCount: document.querySelectorAll('#purchaseSelectionControls').length,
+    controlsBar: inStage(rect(bar)),
+    controlsSlotLeft: title ? inStage(rect(title)).right + parseFloat(getComputedStyle(bar).columnGap) : null,
     randomCards: randomCards.map(c => inStage(rect(c))), staticCards: staticCards.map(c => inStage(rect(c))),
     others: Object.fromEntries(Object.entries(others).map(([k, el]) => [k, {visible: visible(el), rect: inStage(rect(el))}])),
     titleText: panel.querySelector('.panel-title')?.textContent.trim(),
     descriptionText: description ? description.textContent.trim() : '',
     buttonText: button ? button.textContent.trim() : '',
     buyButtonText: buyButton ? buyButton.textContent.trim() : '',
-    button: inStage(rect(button)), description: inStage(rect(description)),
+    button: inStage(rect(button)), info: inStage(rect(info)), descriptionReadable: canReadDescription(),
     panelClipped: panel.scrollHeight > panel.clientHeight + 1 || panel.scrollWidth > panel.clientWidth + 1,
     descriptionFontPx: description ? parseFloat(getComputedStyle(description).fontSize) : null,
     buttonFontPx: button ? parseFloat(getComputedStyle(button).fontSize) : null,
@@ -106,9 +124,9 @@ def check_geometry(g: dict, mode: str, controls_open: bool) -> dict:
     if g["titleText"] != "陣營能力":
         problems.append("標題不是「陣營能力」")
     panel_top_gap = panel["top"] - market["top"]
-    min_panel_top_gap = 40 if mode == "living-room" else 45
-    if market["right"] - panel["right"] > 12 or not min_panel_top_gap <= panel_top_gap <= 60:
-        problems.append(f"不在隨機購買區右側操作列下方：右距 {market['right'] - panel['right']:.1f}、上距 {panel_top_gap:.1f}")
+    if (not inside(panel, market) or market["right"] - panel["right"] > 12 or panel_top_gap > 60
+            or not g["marketTitle"] or panel["top"] < g["marketTitle"]["bottom"] - 0.5):
+        problems.append(f"不在隨機購買區內標題列下方靠右：右距 {market['right'] - panel['right']:.1f}、上距 {panel_top_gap:.1f}")
     if panel["height"] >= market["height"] * 0.8:
         problems.append(f"陣營能力框未依內容縮短：面板高 {panel['height']:.1f}、隨機購買區高 {market['height']:.1f}")
     if g["randomCount"] != 5 or g["staticCount"] != 6:
@@ -119,20 +137,30 @@ def check_geometry(g: dict, mode: str, controls_open: bool) -> dict:
         if overlap(panel, card):
             problems.append(f"遮住隨機購買卡 {index + 1}（含選擇按鈕）")
     if controls_open:
-        if not g["others"]["controls"]["visible"] or overlap(panel, controls["rect"]):
+        bar = g["controlsBar"]
+        row = controls["rect"]
+        static = g["others"]["staticPanel"]["rect"]
+        slot_left = g["controlsSlotLeft"]
+        if not controls["visible"] or overlap(panel, row):
             problems.append("購買操作列不可見或與面板重疊")
-        elif market["right"] - controls["rect"]["right"] > 12:
-            problems.append(f"購買操作列未回到原本右上位置：右距 {market['right'] - controls['rect']['right']:.1f}")
-        elif panel["top"] - controls["rect"]["bottom"] < 7.5:
-            problems.append(f"陣營能力框與購買操作列間距不足：{panel['top'] - controls['rect']['bottom']:.1f}")
+        elif g["controlsCount"] != 1 or not bar or not inside(row, bar) or not inside(bar, static):
+            problems.append("常設購買區標題列內應有唯一的購買操作列")
+        elif row["top"] < market["bottom"] - 0.5 or any(row["bottom"] > card["top"] + 0.5 for card in g["staticCards"]):
+            problems.append("購買操作列不在隨機購買區與常設卡牌之間")
+        elif (slot_left is None or row["left"] < slot_left - 0.5
+              or abs((row["left"] + row["right"] - slot_left - bar["right"]) / 2) > 1):
+            problems.append("購買操作列未在常設購買區標題右側的可用空間置中")
+        elif row["top"] - panel["bottom"] < 7.5:
+            problems.append(f"陣營能力框與購買操作列間距不足：{row['top'] - panel['bottom']:.1f}")
     for name in ("endStep", "tabs", "hud", "hand", "staticPanel"):
         other = g["others"][name]
         if other["visible"] and overlap(panel, other["rect"]):
             problems.append(f"遮住 {name}")
     if not inside(panel, {"left": 0, "top": 0, "right": 1280, "bottom": 720}):
         problems.append("面板超出舞台")
-    if not g["button"] or not inside(g["button"], panel) or not inside(g["description"], panel):
-        problems.append("說明或按鈕不在面板內")
+    if (not g["button"] or not inside(g["button"], panel) or not inside(g["info"], panel)
+            or overlap(g["button"], g["info"]) or not g["descriptionReadable"]):
+        problems.append("面板內說明無法完整閱讀，或發動按鈕未固定顯示")
     if g["panelClipped"]:
         problems.append("說明或按鈕被裁切")
     min_font = 16 if mode == "living-room" else 11
@@ -169,6 +197,9 @@ def main() -> None:
                     suffix = "&display=living-room" if mode == "living-room" else ""
                     page.goto(f"{base}/?game_id={setup['game_id']}&player_id={setup['player_id']}{suffix}", wait_until="networkidle")
                     page.wait_for_function("() => Boolean(window.lastGameState)")
+                    # 舊的 display URL 參數已停用，直接套用客廳 CSS。
+                    if mode == "living-room":
+                        page.evaluate("document.documentElement.dataset.display = 'living-room'")
                     page.wait_for_timeout(700)
                     page.evaluate("() => { if (typeof closeEventReveal === 'function') closeEventReveal(); }")
                     page.wait_for_timeout(300)
@@ -186,7 +217,7 @@ def main() -> None:
                     page.screenshot(path=str(shot))
                     shots.append(str(shot.relative_to(ROOT)))
 
-                    # 選一張隨機卡讓購買操作列出現，再檢查不重疊（走既有「選擇卡牌」按鈕）
+                    # 選一張隨機卡讓摘要出現，再檢查購買操作列的位置與間距。
                     page.locator("#purchaseRandom .purchase-card-select-button:not([disabled])").first.click()
                     page.wait_for_timeout(250)
                     g2 = page.evaluate(GEOMETRY_JS)
@@ -221,6 +252,8 @@ def main() -> None:
                     suffix = "&display=living-room" if mode == "living-room" else ""
                     page.goto(f"{base}/?game_id={setup['game_id']}&player_id={setup['player_id']}{suffix}", wait_until="networkidle")
                     page.wait_for_function("() => Boolean(window.lastGameState)")
+                    if mode == "living-room":
+                        page.evaluate("document.documentElement.dataset.display = 'living-room'")
                     page.wait_for_timeout(700)
                     page.evaluate("() => { if (typeof closeEventReveal === 'function') closeEventReveal(); }")
                     page.wait_for_timeout(300)

@@ -1269,6 +1269,7 @@ function renderCardFace(cardName, zone, isStatic = false, compact = false, count
   if (!artUrl) return textFace;
   return `
     <div class="card-face card-art-face ${colorClass}${compact ? ' compact' : ''}" style="${colorStyle}">
+      ${halfHeight && zone === 'hand' ? `<strong class="hand-caption">${escapeHtml(cardName)}</strong>` : ''}
       <img class="playable-card-art-image" src="${artUrl}" alt="${escapeHtml(cardName)}${halfHeight ? '半高' : '完整'}卡面" decoding="async" onerror="this.parentElement.classList.add('playable-card-art-load-failed')">
       ${count}
       <div class="playable-card-art-fallback">${textFace}</div>
@@ -1313,6 +1314,10 @@ document.addEventListener('keydown', (event) => {
         first.focus();
       }
     }
+  }
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('.card[data-card-zone="purchase"]')) {
+    event.preventDefault();
+    selectCardDetail(event.target);
   }
   if (event.key === 'Escape') {
     closeCardPreview();
@@ -1983,11 +1988,12 @@ function purchaseSelectionDetails(state = window.lastGameState || {}) {
   return {indices, cards, total, me, affordable};
 }
 
-function purchaseCostText(cost) {
+function purchaseCostText(cost, compact = false) {
   const parts = [];
-  if (Number(cost.money || 0) > 0) parts.push(`${cost.money} 資金`);
-  if (Number(cost.propaganda || 0) > 0) parts.push(`${cost.propaganda} 宣傳`);
-  return parts.length ? parts.join(' ＋ ') : '免費';
+  const gap = compact ? '' : ' ';
+  if (Number(cost.money || 0) > 0) parts.push(`${cost.money}${gap}資金`);
+  if (Number(cost.propaganda || 0) > 0) parts.push(`${cost.propaganda}${gap}宣傳`);
+  return parts.length ? parts.join(compact ? ' ' : ' ＋ ') : '免費';
 }
 
 // Only the game socket records receipts. The map can forward the same snapshot.
@@ -2052,6 +2058,22 @@ function requestTurnAdvance() {
   if (!window.RedlineTurnConfirm.required()) sendAction('advance');
 }
 
+// Selection can include underfunded cards, but the hint only suggests a card
+// the player could pay for on its own. Use the same payment as the market.
+function marketOffer(state, index, me) {
+  const name = state.purchase_area[index];
+  const staticSupply = index < 6 ? liveStaticSupplyForCard(state, name) : null;
+  const restriction = state.purchase_area_restrictions?.[index];
+  const payment = state.purchase_area_payments?.[index] || state.purchase_area_costs?.[index];
+  const effectOnly = name === '分神' || name === '內鬥';
+  let blocked = '';
+  if (effectOnly) blocked = '不可買 · 效果限定';
+  else if (index < 6 && !(staticSupply > 0)) blocked = '已售完';
+  else if (restriction) blocked = `不可買 · ${restriction.split('：')[0]}`;
+  const shortfall = payment ? purchaseShortfall(payment, me) : '';
+  return {name, staticSupply, restriction, effectOnly, blocked, payment, shortfall};
+}
+
 function actionHint(state, selection) {
   const {me, cards, affordable, total} = selection;
   const hasHand = me?.hand?.length;
@@ -2063,8 +2085,17 @@ function actionHint(state, selection) {
   if (me?.moves_left && Object.keys(state.map?.legal_organization_moves || {}).length) {
     return '還有移動點，可到戰略地圖遷移組織。';
   }
+  const available = (state.purchase_area || [])
+    .map((_, index) => marketOffer(state, index, me))
+    .filter(offer => !offer.blocked && offer.payment && !offer.shortfall);
+  if (available.length) {
+    const {name, payment} = available[0];
+    const example = available.length > 1 ? '可選購綠色標示的牌，例如' : '可買';
+    return `${example}「${name}」（${purchaseCostText(payment)}）。`
+      + (hasHand ? '也可繼續出牌。' : '結束行動會清空剩餘資源。');
+  }
   if (me?.resources?.money || me?.resources?.propaganda) return hasHand
-    ? '可先選購卡牌，或繼續出牌累積資源。' : '可選購卡牌；不用剩餘資源就結束行動。';
+    ? '目前沒有可買的牌，可先出牌補足資源。' : '目前沒有可買的牌。結束行動會清空剩餘資源。';
   if (!hasHand) return '手牌已用完，確認其他行動後可結束行動。';
   return turnContext?.acted ? '可繼續出牌，或按「結束行動」。' : '輪到你：先看手牌，選擇資源或行動。';
 }
@@ -2117,9 +2148,9 @@ function setPurchaseSelected(button, selected) {
   card.classList.toggle('purchase-card-selected', selected);
   button.classList.toggle('is-selected', selected);
   button.setAttribute('aria-pressed', String(selected));
-  const label = selected ? '取消選擇' : button.dataset.offer;
+  const label = selected ? '✓ 已選' : button.dataset.offer;
   button.querySelector('.purchase-card-select-label').textContent = label;
-  button.setAttribute('aria-label', `${label}：${card.dataset.cardName}`);
+  button.setAttribute('aria-label', `${selected ? '已選，再按取消' : label}：${card.dataset.cardName}`);
 }
 
 function togglePurchaseSelection(event, index) {
@@ -3602,7 +3633,7 @@ function renderFactionActionPanel(state) {
       buttons.innerHTML = '';
       return;
     }
-    panel.style.display = 'block';
+    panel.style.display = 'flex';
     info.innerHTML = `<div class="faction-action-placeholder">${escapeHtml(message)}</div>`;
     const btn = document.createElement('button');
     btn.className = 'base-choice-btn';
@@ -3655,7 +3686,7 @@ function syncPhaseActionMetaOverflow() {
   const tooltip = document.getElementById('phaseActionMetaTooltip');
   if (!meta || !wrap || !tooltip) return;
   const fullText = meta.textContent || '';
-  const isOverflowing = Boolean(fullText) && meta.scrollWidth > meta.clientWidth + 1;
+  const isOverflowing = Boolean(fullText) && (meta.scrollWidth > meta.clientWidth + 1 || meta.scrollHeight > meta.clientHeight + 1);
   wrap.classList.toggle('is-overflowing', isOverflowing);
   meta.tabIndex = isOverflowing ? 0 : -1;
   if (isOverflowing) {
@@ -4201,11 +4232,12 @@ function victoryProgressHud(state) {
   const goals = state.victory_progress || [];
   if (!goals.length) return '';
   const details = goals.map(goal => victoryProgressText(goal)).join(' 或 ');
+  const scope = goals.length === 1 && ['牆內組織', '牆外組織'].includes(goals[0].label) ? '只計' : '';
   const summary = goals.map(goal => `<span>${escapeHtml(victoryProgressText(goal, true))}</span>`).join(' 或 ');
   const progress = goals.length === 1 && goals[0].target > 0
     ? Math.min(100, 100 * goals[0].current / goals[0].target) : 0;
   return `<button id="victoryProgress" type="button" onclick="setActiveGameView('myFaction')"
-    style="--goal-progress:${progress}%" title="${escapeHtml(details)}｜點擊查看獲勝條件">勝利目標 · ${summary}</button>`;
+    style="--goal-progress:${progress}%" title="${escapeHtml(details)}｜點擊查看獲勝條件">勝利目標 · ${scope}${summary} ›</button>`;
 }
 
 function renderMyFactionView(state = window.lastGameState || {}) {
@@ -5052,28 +5084,36 @@ async function render(state) {
   const hudMainRow = document.getElementById('hudMainRow');
   if (hud && hudMainRow) {
     const players = state.players || [];
-    const orgInfo = players.map(p => {
-      const total = Object.values(p.orgs || {}).reduce((a,b)=>a+b,0);
-      return `<span class="hud-chip">${escapeHtml(p.name)}${p.id === playerId ? '（我）' : ''} 組織 ${total}</span>`;
-    }).join('');
-
-    const me = players.find(p => p.id === playerId);
+    const orgCount = player => Object.values(player?.orgs || {}).reduce((a, b) => a + b, 0);
+    const orgInfo = players.filter(p => p.id !== playerId).map(p =>
+      `<span class="opponent-total"><span title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span> ${orgCount(p)}</span>`
+    ).join('');
+    const isMyTurn = isMyTurnState(state);
+    const current = window.RedlineHotSeatCore.currentPlayer(state);
+    const color = factionNameColor(current?.faction);
+    const turnLabel = state.game_phase === 'finished' ? '已結算'
+      : inBaseSelection ? '選擇根據地' : isMyTurn ? '輪到你' : state.current_player;
+    const showActor = !isMyTurn && state.game_phase === 'main';
     const myMoney = me?.resources?.money ?? 0;
     const myPropaganda = me?.resources?.propaganda ?? 0;
     const myMoves = me?.moves_left ?? 0;
     const phaseLabel = String(state.turn_phase || '').toLowerCase() === 'action' ? '行動' : String(state.turn_phase || '').toLowerCase() === 'event' ? '事件結算' : String(state.turn_phase || '').toLowerCase() === 'end' ? '購買' : state.turn_phase;
     hudMainRow.innerHTML = `
-      <span class="hud-chip hud-chip-primary">回合 ${state.turn}</span>
-      <span class="hud-chip">當前玩家 <span${(() => { const f = window.RedlineHotSeatCore.currentPlayer(state)?.faction; const c = factionNameColor(f); return c ? ` style="color:${c};font-weight:700"` : ''; })()}>${escapeHtml(state.current_player)}</span></span>
-      <span class="hud-chip hud-chip-resource"><b>我 · ${escapeHtml(me?.name)}</b> 資金 ${myMoney}　宣傳 ${myPropaganda}　移動 ${myMoves}</span>
-      ${victoryProgressHud(state)}
-      <span class="hud-organizations">${orgInfo}</span>
+      <div class="hud-line">
+        <span class="hud-chip hud-chip-primary">回合 ${state.turn}</span>
+        <span class="hud-chip hud-turn">${showActor ? '當前玩家 ' : ''}<span title="${escapeHtml(turnLabel)}"${color && state.game_phase === 'main' ? ` style="color:${color}"` : ''}>${escapeHtml(turnLabel)}</span></span>
+        <span>我的組織共 ${orgCount(me)}</span>
+        ${victoryProgressHud(state)}
+      </div>
+      <div class="hud-line">
+        <span class="hud-chip hud-chip-resource"><b title="${escapeHtml(me?.name)}">我 · ${escapeHtml(me?.name)}</b> 資金 ${myMoney}　宣傳 ${myPropaganda}　移動 ${myMoves}</span>
+        <span class="hud-organizations">其他玩家組織 ${orgInfo}</span>
+      </div>
     `;
 
     const gameShell = document.getElementById('gameShell');
     const advanceBtn = document.getElementById('advanceStepBtn');
     const redArmyBtn = document.getElementById('redArmyAbilityBtn');
-    const isMyTurn = isMyTurnState(state);
     const waitText = pendingChoiceWaitText(state);
     const stepLabel = phaseLabel === '事件結算' ? '開始行動階段' : phaseLabel === '行動' ? '結束行動' : phaseLabel === '購買' ? '結束回合' : '結束目前步驟';
     if (inBaseSelection) {
@@ -5212,6 +5252,9 @@ async function render(state) {
       });
       bindHandCardActionButtons(handDiv);
     }
+    if (me && !me.hand?.length && state.game_phase === 'main' && businessNetworkState.type === 'idle') {
+      handDiv.innerHTML = '<div class="empty-hand">手牌已用完。回合結束時會補牌。</div>';
+    }
     handDiv.scrollLeft = handScrollLeft;
   }
 
@@ -5223,66 +5266,47 @@ async function render(state) {
     purchaseRandomDiv.innerHTML = '';
     const purchaseOpen = inPurchasePhase(state);
     const isMyPurchaseTurn = isMyTurnState(state);
+    const hasMyPendingChoice = !!state.pending_choice && state.pending_choice.player_id === me?.id;
     (state.purchase_area || []).forEach((card, i) => {
       const isStatic = i < 6;
       const isSupport = /奧援/.test(card);
       const container = isStatic ? purchaseStaticDiv : purchaseRandomDiv;
       const typeClass = isStatic ? 'purchase-card-static' : 'purchase-card-random';
       const supportClass = isSupport ? ' purchase-card-support' : '';
-      const colorName = (cardPresentation(card)?.color) || (isSupport ? '奧援' : '灰');
-      const colorClass = cardColorClass(colorName);
-      const staticSupply = isStatic ? liveStaticSupplyForCard(state, card) : null;
-      // 分神／內鬥只能透過能力或卡牌效果（政工部、離間、情報網……）從常設供應放進
-      // 目標玩家牌庫，玩家自己不能主動購買——即使它們跟其餘 4 張常設卡一樣佔用
-      // purchase_area 前段、共用 static_purchase_supply 計數。伺服器
-      // buy_cards() 一律拒絕，這裡同步擋掉勾選，避免玩家先勾選才在送出時才看到錯誤。
-      const isDisruptionOnly = card === '分神' || card === '內鬥';
-      const hasMyPendingChoice = !!(state.pending_choice && me && state.pending_choice.player_id === me.id);
-      const purchaseCost = state.purchase_area_costs?.[i] || {money: 0, propaganda: 0};
-      const costParts = [];
-      if (Number(purchaseCost.money || 0) > 0) costParts.push(`${purchaseCost.money}資金`);
-      if (Number(purchaseCost.propaganda || 0) > 0) costParts.push(`${purchaseCost.propaganda}宣傳`);
-      const costText = costParts.length ? costParts.join(' + ') : '免費';
-      const restriction = state.purchase_area_restrictions?.[i];
-      const soldOut = isStatic && !(staticSupply > 0);
-      const blocked = isDisruptionOnly || soldOut || !!restriction;
+      const info = cardPresentation(card);
+      const color = info?.color || (isSupport ? '奧援' : '灰');
+      const colorClass = cardColorClass(color);
+      const {staticSupply, restriction, effectOnly, blocked, payment, shortfall} = marketOffer(state, i, me);
       const canSelect = !blocked && purchaseOpen && isMyPurchaseTurn && !hasMyPendingChoice;
-      const selectTitle = restriction || (isDisruptionOnly
-        ? '分神／內鬥不可直接購買，只能透過能力或卡牌效果放入牌庫。'
-        : !purchaseOpen
-          ? '目前不在購買階段。'
-          : !isMyPurchaseTurn
-            ? '等待當前玩家購買。'
-            : hasMyPendingChoice
-              ? '請先處理目前待選擇效果。'
-              : soldOut
-                ? '常設供應已售完'
-                : `選擇此卡（${costText}）`);
+      const price = isMyPurchaseTurn ? payment : state.purchase_area_costs?.[i];
+      const costText = effectOnly ? '效果限定' : price ? purchaseCostText(price, true) : '查看卡面';
+      const effect = isSupport ? '依主導地區發動奧援' : handActionLabel(card, info);
+      const resource = !isSupport && info?.resource_text && info.resource_text !== '無' ? handResourceLabel(info) : '';
+      const effectLabel = resource ? `${resource} / ${effect}` : effect;
       const variantInfo = (state.purchase_area_variants || [])[i] || null;
       let isSelected = selectedPurchaseIndices.has(i);
       if (isSelected && !canSelect) {
         selectedPurchaseIndices.delete(i);
         isSelected = false;
       }
-      const payment = state.purchase_area_payments?.[i] || purchaseCost;
-      const shortfall = purchaseShortfall(payment, me);
-      const offer = shortfall ? `選入 · 差 ${shortfall}` : '可負擔 · 選入';
-      const reason = isDisruptionOnly ? '不可買 · 效果限定' : soldOut ? '已售完'
-        : restriction ? `不可買 · ${restriction.split('：')[0]}`
-        : state.game_phase === 'finished' ? '對局已結束'
+      const offer = shortfall ? `預選 · 差 ${shortfall}` : '可購買 · 選入';
+      const reason = blocked || (state.game_phase === 'finished' ? '對局已結束'
         : waitingForOtherBaseSelections ? '等待其他玩家' : inBaseSelection ? '先選根據地'
-        : !isMyPurchaseTurn ? '等輪到你再選' : hasMyPendingChoice ? '先完成選擇' : '尚未開放購買';
-      const buttonLabel = canSelect ? (isSelected ? '取消選擇' : offer) : reason;
+        : !isMyPurchaseTurn ? '等輪到你再選' : hasMyPendingChoice ? '先完成選擇' : '尚未開放購買');
+      const selectTitle = canSelect ? `選擇或取消「${card}」（${costText}）` : restriction || reason;
+      const buttonLabel = canSelect ? (isSelected ? '✓ 已選' : offer) : reason;
       const remainingHtml = isStatic
         ? `<span class="purchase-card-remaining">剩 ${escapeHtml(staticSupply ?? 0)}</span>`
         : '';
       container.innerHTML += `
         <div class="purchase-card-item">
-          <div class='card ${typeClass}${supportClass} ${colorClass}${isSelected ? ' purchase-card-selected' : ''}' data-card-name="${escapeHtml(card)}" data-card-zone="purchase" data-card-static="${isStatic}" data-card-count="${isStatic && staticSupply != null ? staticSupply : ''}" data-card-variant-index="${variantInfo?.variant_index ?? ''}" onclick="selectCardDetail(event.currentTarget)">
+          <div class='card ${typeClass}${supportClass} ${colorClass}${isSelected ? ' purchase-card-selected' : ''}' data-card-name="${escapeHtml(card)}" data-card-zone="purchase" role="button" tabindex="0" aria-label="查看${escapeHtml(card)}：${escapeHtml(costText)}，${escapeHtml(effectLabel)}" data-card-static="${isStatic}" data-card-count="${isStatic && staticSupply != null ? staticSupply : ''}" data-card-variant-index="${variantInfo?.variant_index ?? ''}" onclick="selectCardDetail(event.currentTarget)">
             ${renderCardFace(card, 'purchase', isStatic, true, isStatic ? staticSupply : null, variantInfo)}
+            <div class="market-caption" style="--card-accent:${cardColorStyle(color).accent}"><strong>${escapeHtml(card)}</strong><span>${escapeHtml(costText)}</span></div>
+            <div class="market-effect">${escapeHtml(effectLabel)}</div>
             <span class="purchase-card-selected-overlay" aria-hidden="true"></span>
           </div>
-          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}${blocked ? ' purchase-blocked' : ''}" type="button" data-purchase-index="${i}" data-offer="${escapeHtml(offer)}" aria-label="${escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
+          <button class="purchase-card-select-button${isSelected ? ' is-selected' : ''}${blocked ? ' purchase-blocked' : shortfall ? ' needs-resources' : ''}" type="button" data-purchase-index="${i}" data-offer="${escapeHtml(offer)}" aria-label="${isSelected ? '已選，再按取消' : escapeHtml(buttonLabel)}：${escapeHtml(card)}" aria-pressed="${isSelected}" title="${escapeHtml(selectTitle)}" ${canSelect ? '' : 'disabled aria-disabled="true"'} onclick="togglePurchaseSelection(event, ${i})">
             <span class="purchase-card-select-label">${escapeHtml(buttonLabel)}</span>
             ${remainingHtml}
           </button>

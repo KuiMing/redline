@@ -329,11 +329,10 @@ test('index.html: the layers exist, the nav button is the game menu (no old help
     assert.ok(html.includes(`/static/${f}?v=${tag}`), f);
   }
   assert.ok(html.includes('/static/hotseat_core.js?v=player-progress-1'));
-  for (const f of ['app.js', 'room_timeline.js']) {
-    assert.ok(html.includes(`/static/${f}?v=command-center-2`), f);
+  for (const f of ['app.js', 'room_timeline.js', 'style.css', 'room_timeline.css']) {
+    assert.ok(html.includes(`/static/${f}?v=command-center-3`), f);
   }
-  for (const f of ['style.css', 'room_timeline.css',
-    'controller_core.js', 'controller_ui.js', 'controller_living_room.js']) {
+  for (const f of ['controller_core.js', 'controller_ui.js', 'controller_living_room.js']) {
     assert.ok(html.includes(`/static/${f}?v=command-center-1`), f);
   }
   for (const f of ['hotseat_ui.js', 'room_directory.js']) {

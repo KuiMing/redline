@@ -248,14 +248,14 @@ def main() -> None:
               renderFactionActionPanel(synthetic);
               const panel = document.getElementById('factionActionPanel');
               return {
-                display: getComputedStyle(panel).display,
+                visible: getComputedStyle(panel).visibility === 'visible' && panel.offsetWidth > 0 && panel.offsetHeight > 0,
                 text: panel.textContent.trim(),
               };
             }"""
         )
         record(
             "non_red_faction_action_panels_are_not_removed",
-            non_red_panel["display"] == "block" and "發動 立場試探" in non_red_panel["text"],
+            non_red_panel["visible"] and "發動 立場試探" in non_red_panel["text"],
             non_red_panel,
         )
         page.evaluate("renderFactionActionPanel(window.lastGameState)")

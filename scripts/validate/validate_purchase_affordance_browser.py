@@ -188,15 +188,15 @@ def main():
                 no_resource_state.get('turn_phase') == 'action'
                 and no_resource_selectable
                 and no_resource_buy_disabled
-                and no_resource_offer == '選入 · 差 3宣傳'
+                and no_resource_offer == '預選 · 差 3宣傳'
                 and selected_visual['summary'] == '已選 1 張｜合計 3 宣傳｜還差 3宣傳'
                 and selected_visual['blocked'] and no_resource_buy_title == '還差 3宣傳'
                 and label.inner_text() == no_resource_offer
                 and page.locator('#purchaseSelectionSummary').text_content() == ''
-                and selected_visual['buttonText'] == '取消選擇'
-                and selected_visual['buttonBackground'] == 'rgb(22, 101, 52)'
+                and selected_visual['buttonText'] == '✓ 已選'
+                and selected_visual['buttonBackground'] == 'rgb(36, 93, 204)'
                 and selected_visual['overlayDisplay'] == 'block'
-                and selected_visual['overlayBackground'] == 'rgba(255, 255, 255, 0.28)'
+                and selected_visual['overlayBackground'] == 'rgba(59, 130, 246, 0.13)'
                 and selected_visual['previewDisplayAfterButtonClick'] == 'none'
                 and full_preview['display'] == 'flex'
                 and '/static/card-art/' in full_preview['src']
@@ -237,7 +237,7 @@ def main():
         page.screenshot(path=str(shot3), full_page=True)
         checks.append({
             'name': 'after_resources_purchase_enabled_and_real_click_buys_card_in_action_phase',
-            'passed': not before_buy_disabled and before_buy_offer == '可負擔 · 選入' and bought_state.get('turn_phase') == 'action' and bought_state.get('static_purchase_supply', {}).get('宣傳家') == expected_supply_after_buy and '宣傳家' in hk.get('discard_pile', []),
+            'passed': not before_buy_disabled and before_buy_offer == '可購買 · 選入' and bought_state.get('turn_phase') == 'action' and bought_state.get('static_purchase_supply', {}).get('宣傳家') == expected_supply_after_buy and '宣傳家' in hk.get('discard_pile', []),
             'details': {
                 'resources_before_purchase_step': next(pl for pl in resourced_state['players'] if pl['id'] == ids['hk']).get('resources'),
                 'turn_phase_after_buy': bought_state.get('turn_phase'),

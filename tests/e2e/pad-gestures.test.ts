@@ -95,6 +95,65 @@ test("eight-card hand scrolls both ways and keeps the late duplicate through red
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("turn guidance highlights the only affordable card and keeps preview separate from selection", async () => {
+  const { page, session, me, sends, errors } = await deal(browser, server.url, [], "taiwan_green");
+  const game = session.game;
+  game.current_player_index = 0;
+  me().resources = { money: 0, propaganda: 3 };
+  for (let i = 6; i < game.purchase_area.length; i++) game.purchase_area[i] = game._make_support_card("歐洲奧援");
+  await page.reload();
+  await page.locator("#eventRevealModal").waitFor();
+  await dismissAnnouncements(page);
+  await page.click("#timelineCollapse");
+  expect(await page.innerText("#phaseActionMeta")).toContain("可買「宣傳家」（3 宣傳）。結束行動會清空剩餘資源");
+  expect(await page.innerText("#hand")).toContain("回合結束時會補牌");
+  expect(await page.innerText("#hudMainRow")).toContain("我的組織共 1");
+  expect(await page.innerText("#victoryProgress")).toContain("只計牆內組織 0/14");
+
+  const card = page.locator('#purchaseStatic [data-card-name="宣傳家"]');
+  expect(await card.locator(".market-caption").innerText()).toContain("3宣傳");
+  expect(await card.locator(".market-effect").innerText()).toContain("宣傳+2");
+  await card.press("Enter");
+  await page.locator("#cardPreviewModal").waitFor();
+  await page.keyboard.press("Escape");
+  expect(await page.innerText("#purchaseSelectionSummary")).toBe("");
+
+  const green = page.locator('.purchase-card-item:has([data-card-name="宣傳家"]) button');
+  const amber = page.locator('.purchase-card-item:has([data-card-name="思想家"]) button');
+  expect(await green.innerText()).toContain("可購買");
+  expect(await amber.innerText()).toContain("預選 · 差 2宣傳");
+  const colors = await page.locator(".purchase-card-select-button:enabled")
+    .evaluateAll(buttons => buttons.map(button => getComputedStyle(button).backgroundColor));
+  const affordable = await green.evaluate(button => getComputedStyle(button).backgroundColor);
+  const shortfall = await amber.evaluate(button => getComputedStyle(button).backgroundColor);
+  expect(affordable).not.toBe(shortfall);
+  expect(colors.filter(color => color === affordable)).toHaveLength(1);
+  expect(colors.filter(color => color === shortfall)).toHaveLength(8);
+  await amber.click();
+  expect(await page.isDisabled("#openPurchaseConfirmBtn")).toBe(true);
+  expect(await page.innerText("#purchaseSelectionSummary")).toContain("還差 2宣傳");
+  await amber.click();
+  await green.click();
+  expect(await green.innerText()).toContain("✓ 已選");
+  expect(colors).not.toContain(await green.evaluate(button => getComputedStyle(button).backgroundColor));
+  expect(await page.isEnabled("#openPurchaseConfirmBtn")).toBe(true);
+  expect(sends).toEqual([]);
+
+  game.static_purchase_supply.宣傳家 = 0;
+  game.purchase_area.pop();
+  await page.reload();
+  await page.locator("#eventRevealModal").waitFor();
+  await dismissAnnouncements(page);
+  expect(await green.innerText()).toContain("已售完");
+  expect(await green.isDisabled()).toBe(true);
+  expect(await page.innerText("#phaseActionMeta")).toContain("目前沒有可買的牌");
+  const remaining = page.locator("#purchaseRandom .purchase-card-item");
+  expect(await remaining.count()).toBe(4);
+  const width = (element: HTMLElement) => element.getBoundingClientRect().width;
+  expect(await remaining.first().evaluate(width)).toBeCloseTo(await card.evaluate(width), 0);
+  expect(errors).toEqual([]);
+}, 30_000);
+
 test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", async () => {
   const { page, sends, me, errors } = await deal(browser, server.url, ["樂捐者", "追隨者"]);
   const resource = page.locator(`${handCard(0)} [data-card-mode="resource"]`);

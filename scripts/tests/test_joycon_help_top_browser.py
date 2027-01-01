@@ -7,7 +7,7 @@ Joy-Con 是 mock bridge WebSocket（synthetic frame，不是實體 Joy-Con 驗�
 驗證：
   1. 說明列（#padHint）在主導覽列下方、隨機購買卡上方的中央，不與導覽、右上操作鈕、隨機購買區標題、購買操作鈕、
      陣營能力、任何購買卡重疊；選了卡之後的「已選 N 張」摘要也不重疊。
-  2. 「請選擇要購買的卡牌」不再出現；「隨機購買區」每張卡顯示可負擔或個別差額。
+  2. 「請選擇要購買的卡牌」不再出現；「隨機購買區」每張卡顯示可購買或預選與個別差額。
   3. 遊戲中 🎮 鈕不可見，點擊（滑鼠或程式）都不會開啟舊的設定／狀態面板；大廳仍可開啟（非遊戲流程不變）。
   4. Joy-Con 操作本身照常：方向移動焦點、B 選擇購買卡、R 切換區段，說明列跟著更新。
 """
@@ -149,7 +149,7 @@ def test_purchase_screen_help_bar_top_centre_and_no_settings_panel(browser, app_
         assert visible(page, "#factionActionPanel")
         assert visible(page, "#purchaseSelectionControls")
 
-        # 2. 舊的購買提示文字不存在；保留標題與卡，每張卡顯示可負擔或個別差額。
+        # 2. 舊的購買提示文字不存在；保留標題與卡，每張卡顯示可購買或預選與個別差額。
         assert page.evaluate("document.getElementById('purchaseSelectionSummary').textContent") == ""
         assert "請選擇要購買的卡牌" not in page.evaluate("document.body.innerText")
         assert page.evaluate("document.querySelector('#randomMarketPanel > .panel-title').textContent.trim()") == "隨機購買區"
@@ -158,7 +158,7 @@ def test_purchase_screen_help_bar_top_centre_and_no_settings_panel(browser, app_
         labels = page.locator("#purchaseRandom .purchase-card-select-label").all_inner_texts()
         assert len(labels) == cards
         for label in labels:
-            assert label == "可負擔 · 選入" or re.fullmatch(r"選入 · 差 (?:[1-9]\d*資金(?:、[1-9]\d*宣傳)?|[1-9]\d*宣傳)", label), label
+            assert label == "可購買 · 選入" or re.fullmatch(r"預選 · 差 (?:[1-9]\d*資金(?:、[1-9]\d*宣傳)?|[1-9]\d*宣傳)", label), label
 
         # 1. 說明列在上方中央、不遮擋。
         g = assert_hint_top_centre(page)

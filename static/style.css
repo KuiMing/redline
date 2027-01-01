@@ -574,9 +574,9 @@ body {
   left: 0;
   top: 0;
   width: 1280px;
-  height: 48px;
-  padding: 8px 16px;
-  background: rgba(5, 8, 12, 0.50);
+  height: 64px;
+  padding: 3px 16px;
+  background: #09111e;
   border-bottom: 1px solid rgba(130, 170, 255, 0.16);
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.8rem;
@@ -590,7 +590,7 @@ body {
 
 #hudStatusActions {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 0 480px;
   align-items: center;
   gap: 12px;
   margin-left: auto;
@@ -599,11 +599,6 @@ body {
 
 
 #purchaseSelectionControls {
-  position: absolute;
-  top: 4px;
-  right: 8px;
-  left: 116px;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -613,7 +608,7 @@ body {
 }
 
 #purchaseSelectionSummary {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   color: #dbeafe;
   font-family: 'JetBrains Mono', monospace;
@@ -655,9 +650,10 @@ body {
 
 #phaseActionMetaWrap {
   position: relative;
-  flex: 0 1 330px;
+  flex: 1;
   min-width: 0;
-  max-width: 330px;
+  border-left: 2px solid #9e793f;
+  padding-left: 12px;
 }
 
 #phaseActionMeta {
@@ -668,10 +664,12 @@ body {
   font-size: 0.82rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-shadow: 0 0 12px rgba(245, 158, 11, 0.18);
+  text-align: left;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   outline: none;
 }
 
@@ -737,9 +735,8 @@ body {
   font-size: 0.82rem;
   font-weight: 700;
   border: 1px solid rgba(245, 158, 11, 0.6);
-  background: linear-gradient(180deg, rgba(245,158,11,0.94), rgba(180,83,9,0.94));
-  color: #11161d;
-  box-shadow: inset 0 0 0 1px rgba(251,191,36,0.14), 0 10px 24px rgba(180,83,9,0.24);
+  background: #322512;
+  color: #ffcf73;
 }
 
 #turnActionButtons {
@@ -839,59 +836,71 @@ body {
 }
 
 .hud-main-row {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: nowrap;
-  gap: 8px;
-  align-items: center;
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.hud-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
 }
 
 .hud-chip {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  border-radius: 999px;
-  padding: 4px 10px;
-  background: rgba(20, 28, 44, 0.72);
-  border: 1px solid rgba(160, 190, 255, 0.22);
-  color: rgba(235, 242, 255, 0.94);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  flex: none;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  line-height: 1.35;
 }
 
-.hud-main-row > .hud-chip {
-  gap: 6px;
-  flex: 0 0 auto;
-  white-space: nowrap;
+.hud-turn {
+  background: #162438;
+  font-weight: 700;
 }
 
-.hud-main-row > .hud-chip span,
-.hud-chip-resource b {
-  max-width: 92px;
-  white-space: nowrap;
+.hud-turn span,
+.hud-chip-resource b,
+.opponent-total span {
+  max-width: 106px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .hud-chip-resource b {
-  flex-shrink: 0;
   color: #ffe09d;
 }
 
-.hud-organizations {
+.hud-organizations,
+.opponent-total {
   display: flex;
+  align-items: center;
   min-width: 0;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  white-space: nowrap;
+  gap: 8px;
+  color: #b7c7da;
+}
+
+.opponent-total {
+  gap: 4px;
+  color: #fff;
+  padding-left: 8px;
+  border-left: 1px solid #46566e;
+}
+
+.opponent-total span {
+  color: #c5d5e9;
 }
 
 #victoryProgress {
-  flex: 0 0 auto;
-  max-width: 280px;
-  min-height: 28px;
+  flex: 0 1 auto;
+  max-width: 440px;
   padding: 3px 9px;
   border: 1px solid #377566;
   border-radius: 9px;
@@ -944,7 +953,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  background: rgba(5, 8, 12, 0.48);
+  background: #0e1929;
   border-bottom: 1px solid rgba(120, 160, 255, 0.16);
   z-index: 2;
   backdrop-filter: blur(8px);
@@ -1175,6 +1184,22 @@ body.joycon-help-open {
 
 #commandView {
   overflow: hidden;
+  background: #070e19;
+}
+
+#designStage:has(#gameShell[style*="display: block"] #commandView.active) {
+  background-image: none;
+}
+
+#commandGrid > .panel {
+  background: #0e1929;
+  border-color: #243449;
+}
+
+.empty-hand {
+  margin: auto;
+  color: #b5c5d9;
+  font-size: 14px;
 }
 
 #commandGrid {
@@ -1212,8 +1237,7 @@ body.joycon-help-open {
   position: relative;
 }
 
-/* 陣營能力：固定在隨機購買卡右側的空位。面板與購買操作列保留間距，
-   高度依內容收合，讓購買與清除按鈕維持原本的右上位置。 */
+/* 陣營能力在隨機購買卡右側，與下方共用的購買操作列分開。 */
 #randomMarketPanel #factionActionPanel {
   position: absolute;
   top: 48px;
@@ -1435,7 +1459,8 @@ body.joycon-help-open {
   display: none;
   border-radius: inherit;
   pointer-events: none;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(59, 130, 246, 0.13);
+  box-shadow: inset 0 0 0 2px #65a5ff;
 }
 
 .purchase-card-selected .purchase-card-selected-overlay {
@@ -1444,6 +1469,7 @@ body.joycon-help-open {
 
 /* Joy-Con 焦點與滑鼠停留共用黃框準星。黃框內保留卡面原色。 */
 #commandGrid .card.rl-pad-focus::after,
+#commandGrid .card:focus-visible::after,
 #commandGrid .card:hover::after {
   content: '';
   position: absolute;
@@ -1482,29 +1508,37 @@ body.joycon-help-open {
   justify-content: center;
   gap: 3px;
   min-height: 25px;
-  border: 1px solid rgba(147, 197, 253, 0.72);
+  border: 1px solid #4ccf9f;
   border-radius: 6px;
-  padding: 2px 1px;
-  color: #eff6ff;
-  background: #2563eb;
+  padding: 4px 2px;
+  color: #effff9;
+  background: #08654c;
   cursor: pointer;
   font-family: 'Noto Sans TC', sans-serif;
-  font-size: 0.68rem;
+  font-size: clamp(11px, 1.22cqw, 14px);
   font-weight: 800;
   line-height: 1.1;
 }
 
-.purchase-card-select-button:hover:not(:disabled) {
-  background: #1d4ed8;
+.purchase-card-select-button.needs-resources {
+  background: #302617;
+  border-color: #876637;
+  color: #ffd489;
 }
 
 .purchase-card-select-button.is-selected {
-  border-color: rgba(134, 239, 172, 0.8);
-  background: #15803d;
+  border-color: #99c6ff;
+  background: #245dcc;
+  color: white;
 }
 
-.purchase-card-select-button.is-selected:hover {
-  background: #166534;
+.purchase-card-select-button:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+
+.purchase-card-select-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
 }
 
 .purchase-card-select-button:disabled {
@@ -1533,7 +1567,8 @@ body.joycon-help-open {
 .purchase-card-remaining {
   color: inherit;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.58rem;
+  font-size: 11px;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -4070,7 +4105,7 @@ body.victory-art-viewer-open {
 html:not([data-display="living-room"]) #designStage:has(#padHint:not([hidden])) #commandView.active {
   padding-top: 34px;
 }
-#designStage:has(#gameShell[style*="display: block"]) #padHud { left: 50%; right: auto; top: 110px; bottom: auto; transform: translateX(-50%); pointer-events: none; }
+#designStage:has(#gameShell[style*="display: block"]) #padHud { left: 50%; right: auto; top: 126px; bottom: auto; transform: translateX(-50%); pointer-events: none; }
 #designStage:has(#gameShell[style*="display: block"]) #padToggleBtn,
 #designStage:has(#gameShell[style*="display: block"]) #padPanel { display: none !important; }
 #designStage:has(#gameShell[style*="display: block"]) #padHint { max-width: 720px; overflow: hidden; text-overflow: ellipsis; padding: 3px 12px; line-height: 20px; }
@@ -4915,31 +4950,10 @@ html[data-runtime="worker"] #lobby[data-flow="start"][data-start-step="entry"] {
 /* ---- 客廳大螢幕模式（controller_living_room.js）：只在 html[data-display="living-room"] 下生效 ----
  * 舞台本身已等比縮放並留 5% title-safe 邊界（app.js resizeStage），以下尺寸都是 1280×720 設計單位，
  * 因此在 720p／1080p／4K 只差銳利度。桌面模式不受影響。 */
-html[data-display="living-room"] #hud { height: 56px; padding: 8px 16px; font-size: 18px; }
-html[data-display="living-room"] .hud-chip { flex: 0 0 auto; min-height: 34px; padding: 3px 12px; font-weight: 600; white-space: nowrap; }
-html[data-display="living-room"] #victoryProgress { font-size: 15px; line-height: 1.12; }
-html[data-display="living-room"] .hud-main-row {
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  font-size: 16px;
-}
-html[data-display="living-room"] .hud-main-row > .hud-chip { padding-inline: 7px; }
-html[data-display="living-room"] .hud-organizations {
-  display: grid;
-  min-width: 126px;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(2, 20px);
-  gap: 2px 6px;
-}
-html[data-display="living-room"] .hud-organizations .hud-chip {
-  font-size: 14px;
-  padding: 0 3px;
-  min-height: 0;
-}
-html[data-display="living-room"] #phaseActionMetaWrap { flex-basis: 300px; max-width: 300px; }
-html[data-display="living-room"] #victoryProgress:has(span + span) { max-width: 236px; }
-html[data-display="living-room"] #phaseActionMeta { font-size: 18px; }
+html[data-display="living-room"] #hud { height: 68px; font-size: 15px; }
+html[data-display="living-room"] .hud-line { gap: 6px; }
+html[data-display="living-room"] #victoryProgress { font-size: 14px; }
+html[data-display="living-room"] #phaseActionMeta { font-size: 16px; }
 html[data-display="living-room"] #gameTabs { height: 52px; gap: 6px; padding: 6px 12px; overflow: hidden; }
 html[data-display="living-room"] .game-tab { font-size: 17px; font-weight: 600; padding: 7px 12px; }
 html[data-display="living-room"] .phase-action-btn,
@@ -4960,10 +4974,11 @@ html[data-display="living-room"] #commandGrid {
 html[data-display="living-room"] #purchaseRandom .purchase-card-item,
 html[data-display="living-room"] #purchaseStatic .purchase-card-item,
 html[data-display="living-room"] #hand .hand-card { zoom: 0.78; }
-/* 抵銷卡牌容器縮放，讓客廳模式仍顯示 2px 的焦點框。 */
+/* 使用整數寬度，避免瀏覽器把客廳模式的焦點框向下取整為 2px。 */
 html[data-display="living-room"] #commandGrid .card.rl-pad-focus::after,
+html[data-display="living-room"] #commandGrid .card:focus-visible::after,
 html[data-display="living-room"] #commandGrid .card:hover::after {
-  border-width: 2.57px;
+  border-width: 3px;
 }
 /* 客廳模式的隨機購買卡縮小到 0.78，右側空位較寬：陣營能力欄放寬並用電視可讀的字級。 */
 html[data-display="living-room"] #randomMarketPanel { --faction-ability-w: 420px; }

@@ -143,8 +143,8 @@ describe("unmodified browser client", () => {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
-      "/static/app.js?v=command-center-2", "/static/style.css?v=command-center-1",
-      "/static/room_timeline.js?v=command-center-2", "/static/room_timeline.css?v=command-center-1",
+      "/static/app.js?v=command-center-3", "/static/style.css?v=command-center-3",
+      "/static/room_timeline.js?v=command-center-3", "/static/room_timeline.css?v=command-center-3",
       "/static/hotseat_core.js?v=player-progress-1",
       "/static/controller_ui.js?v=command-center-1", "/static/hotseat_ui.js?v=room-seats-1",
     ]));
@@ -275,7 +275,11 @@ describe("unmodified browser client", () => {
       await dismissAnnouncements(page);
       await page.click('[data-view="command"]');
     }
-    expect(await guest.innerText("#victoryProgress")).toContain("牆內組織");
+    expect(await guest.innerText(".hud-turn")).toBe("輪到你");
+    expect(await red.innerText(".hud-turn")).toContain("P2");
+    expect(await guest.innerText(".hud-organizations")).not.toContain("P2");
+    expect(await guest.innerText(".hud-organizations")).toContain("P1");
+    expect(await guest.innerText("#victoryProgress")).toContain("只計牆內組織");
     expect(await guest.innerText("#victoryProgress")).toContain("/14");
     expect(await red.innerText("#victoryProgress")).toContain("/20");
     expect(await red.innerText(".hud-chip-resource")).toContain("我 · P1");
@@ -308,6 +312,7 @@ describe("unmodified browser client", () => {
     expect(await activity.first().innerText()).toContain("P2");
     expect(await chat.count()).toBe(0);
     await red.click("#timelineCollapse");
+    expect(await red.innerText("#timelineExpand")).toContain("展開側欄");
     const emoji = "🙂".repeat(240);
     await guest.fill("#timelineInput", emoji + "🙂");
     await guest.press("#timelineInput", "Enter");
@@ -329,8 +334,11 @@ describe("unmodified browser client", () => {
       await red.setViewportSize({ width, height: Math.floor(width * 9 / 16) });
       expect(await red.locator("#roomTimeline").evaluate(pane => {
         const left = pane.getBoundingClientRect().left;
-        return [...document.querySelectorAll("#hand .card, #purchaseStatic button, #purchaseRandom button")]
-          .every(card => card.getBoundingClientRect().right <= left + 1);
+        const market = (id: string) => document.querySelector(`#${id} .purchase-card-item`)!.getBoundingClientRect();
+        const random = market("purchaseRandom"), fixed = market("purchaseStatic");
+        return Math.abs(random.left - fixed.left) < 1 && Math.abs(random.width - fixed.width) < 1 &&
+          [...document.querySelectorAll("#hand .card, #purchaseStatic button, #purchaseRandom button")]
+            .every(card => card.getBoundingClientRect().right <= left + 1);
       })).toBe(true);
     }
     await divider.press("Home");

@@ -263,8 +263,9 @@ def validate_page(page) -> dict:
         {
             'name': 'card_rows_never_show_horizontal_scrollbars',
             'ok': all(
-                not detail['has_horizontal_overflow'] and detail['overflow_x'] == 'hidden'
-                for detail in row_overflow.values()
+                not detail['has_horizontal_overflow']
+                and detail['overflow_x'] == ('auto' if zone == 'hand' else 'hidden')
+                for zone, detail in row_overflow.items()
             ),
             'detail': row_overflow,
         },
@@ -279,12 +280,12 @@ def validate_page(page) -> dict:
                 and focus_visual['focus_border_color'] == 'rgb(255, 216, 61)'
                 and focus_visual['focus_pointer_events'] == 'none'
                 and focus_visual['selected_overlay_display'] == 'block'
-                and focus_visual['button_background'] == 'rgb(21, 128, 61)'
+                and focus_visual['button_background'] == 'rgb(36, 93, 204)'
                 and focus_visual['selected_focus']['content'] != 'none'
                 and focus_visual['selected_focus']['border_color'] == 'rgb(255, 216, 61)'
                 and focus_visual['selected_focus']['border_width'] == '2px'
                 and focus_visual['selected_focus']['background_image'] != 'none'
-                and focus_visual['selected_overlay_background'] == 'rgba(255, 255, 255, 0.28)'
+                and focus_visual['selected_overlay_background'] == 'rgba(59, 130, 246, 0.13)'
                 and int(focus_visual['selected_focus']['z_index']) > int(focus_visual['selected_overlay_z_index'])
                 and focus_visual['neutral_focus_content'] == 'none'
                 and focus_visual['focused_card_count'] == 1
@@ -314,8 +315,9 @@ def validate_page(page) -> dict:
                 < living_room_layout['boxes']['controlPanel']['y']
                 < living_room_layout['boxes']['handPanel']['y']
                 and all(
-                    not detail['has_horizontal_overflow'] and detail['overflow_x'] == 'hidden'
-                    for detail in living_room_layout['rows'].values()
+                    not detail['has_horizontal_overflow']
+                    and detail['overflow_x'] == ('auto' if zone == 'hand' else 'hidden')
+                    for zone, detail in living_room_layout['rows'].items()
                 )
                 and all(c['count'] > 0 and c['outside'] == 0 for c in living_room_layout['controls_outside_panel'])
                 and living_room_layout['focus_background'] == 'rgba(0, 0, 0, 0)'

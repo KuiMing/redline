@@ -28,9 +28,12 @@
       <button type="button" id="timelineSend" data-controller-skip>送出</button>
     </div>
     <button type="button" id="timelineExpand">
-      <span>‹ 展開</span>
-      <span>動態<span data-unread="activity"></span></span>
-      <span>聊天<span data-unread="chat"></span></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 6-6 6 6 6m6-12-6 6 6 6"/></svg>
+      <span>展開側欄</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
+      <span>動態</span><span data-unread="activity"></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13h-9l-6 4v-4H4z"/></svg>
+      <span>聊天</span><span data-unread="chat"></span>
     </button>`;
 
   const log = pane.querySelector('#timelineLog');
@@ -80,7 +83,9 @@
   // The command view and the collapsed pane both give the log zero height.
   // Follow new rows on return only if the reader was already at the end.
   function followLatest() {
-    if (following && log.clientHeight) {
+    if (!log.clientHeight) return;
+    if (following || atEnd()) {
+      following = true;
       log.scrollTop = log.scrollHeight;
       markRead();
     }
