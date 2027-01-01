@@ -143,8 +143,8 @@ describe("unmodified browser client", () => {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
       .map(entry => new URL(entry.name)).map(url => url.pathname + url.search));
     expect(scripts).toEqual(expect.arrayContaining([
-      "/static/app.js?v=command-center-1", "/static/style.css?v=command-center-1",
-      "/static/room_timeline.js?v=command-center-1", "/static/room_timeline.css?v=command-center-1",
+      "/static/app.js?v=command-center-2", "/static/style.css?v=command-center-1",
+      "/static/room_timeline.js?v=command-center-2", "/static/room_timeline.css?v=command-center-1",
       "/static/hotseat_core.js?v=player-progress-1",
       "/static/controller_ui.js?v=command-center-1", "/static/hotseat_ui.js?v=room-seats-1",
     ]));
@@ -336,6 +336,17 @@ describe("unmodified browser client", () => {
     await divider.press("Home");
     expect(await divider.getAttribute("aria-valuenow")).toBe("240");
 
+    await red.click("#timelineActivity");
+    await red.evaluate(`{
+      window.RedlineTimeline.append('chat', 'P2', '較早的訊息');
+      for (let i = 0; i < 199; i++) window.RedlineTimeline.append('activity', 'P2', String(i));
+    }`);
+    const unread = red.locator('#timelineChat [data-unread="chat"]');
+    expect(await unread.textContent()).toBe("1");
+    await red.evaluate("window.RedlineTimeline.append('activity', 'P2', '最後一筆')");
+    expect(await unread.textContent()).toBe("");
+    expect(await activity.count()).toBe(200);
+
     // A handoff can open a mandatory prompt, so finish the keyboard checks first.
     await act(game.pages, guest, () => endAction(guest));
     await settle(game);
@@ -350,7 +361,14 @@ describe("unmodified browser client", () => {
     await settle(game);
     expect(await host.isEnabled("#advanceStepBtn")).toBe(false);
     expect(await guest.isEnabled("#advanceStepBtn")).toBe(true);
-    await dismissAnnouncements(guest);
+    for (const [i, sender] of game.pages.entries()) {
+      await dismissAnnouncements(sender);
+      await sender.click('[data-view="command"]');
+      await sender.fill("#timelineInput", "你好");
+      await sender.press("#timelineInput", "Enter");
+      const row = host.locator('#timelineLog [data-kind="chat"] b').nth(i);
+      expect(await row.textContent()).toContain(`Sam（第 ${i + 1} 席）`);
+    }
     await act(game.pages, guest, () => endAction(guest));
     await settle(game);
     await host.reload();

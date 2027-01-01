@@ -1853,7 +1853,11 @@ function connect(options = {}) {
     if (event.currentTarget !== ws) return;
     const state = JSON.parse(event.data);
     if (state.type === 'chat') {
-      window.RedlineTimeline.append('chat', state.name, state.text);
+      const players = window.lastGameState?.players || [];
+      const seat = players.findIndex(p => p.id === state.player_id);
+      const duplicate = players.some(p => p.name === state.name && p.id !== state.player_id);
+      const sender = duplicate && seat >= 0 ? `${state.name}（第 ${seat + 1} 席）` : state.name;
+      window.RedlineTimeline.append('chat', sender, state.text);
       return;
     }
     window.lastGameState = state;
@@ -1997,7 +2001,7 @@ function observeTurn(state) {
   }
   const key = JSON.stringify([gameId, playerId, state.turn]);
   if (turnContext?.key !== key) {
-    turnContext = {key, initialHand: null, acted: false, receipts: []};
+    turnContext = {key, initialCards: null, acted: false, receipts: []};
   }
   const result = state.last_action_result;
   if (result?.purchased_cards?.length && result.payment && !state.error) {
@@ -2006,9 +2010,11 @@ function observeTurn(state) {
   }
   // A reload can start on a provisional hand. Establish the baseline only after the choice settles.
   if (state.pending_choice) return;
-  turnContext.initialHand ??= me.hand;
-  if (me.hand?.length !== turnContext.initialHand?.length
-    || me.hand?.some((card, index) => card !== turnContext.initialHand[index])
+  // A draw can replace a played card with one of the same name. Purchases still in
+  // the discard pile also count after reload, when the local receipt is gone.
+  const cards = JSON.stringify([me.hand, me.deck_count, me.discard_count]);
+  turnContext.initialCards ??= cards;
+  if (cards !== turnContext.initialCards || state.topdeck_candidates_count
     || state.faction_action_used || state.red_army_action_count || turnContext.receipts.length) {
     turnContext.acted = true;
   }
@@ -2063,18 +2069,23 @@ function actionHint(state, selection) {
   return turnContext?.acted ? '可繼續出牌，或按「結束行動」。' : '輪到你：先看手牌，選擇資源或行動。';
 }
 
+function inPurchasePhase(state) {
+  // Hong Kong relocation can leave an active game in the 'end' phase.
+  const phase = String(state.turn_phase || '').toLowerCase();
+  return state.game_phase === 'main' && (phase === 'action' || phase === 'end');
+}
+
 function updatePurchaseSelectionControls(state = window.lastGameState || {}) {
   const controls = document.getElementById('purchaseSelectionControls');
   const summary = document.getElementById('purchaseSelectionSummary');
   const clearBtn = document.getElementById('clearPurchaseSelectionBtn');
   const buyBtn = document.getElementById('openPurchaseConfirmBtn');
   if (!controls || !summary || !clearBtn || !buyBtn) return;
-  // 出牌與購買同屬一個行動階段：整個 action 階段都能勾選購買；end 只是結束行動階段的
-  // 內部結算標記（香港根據地遷移等待窗口會停在該狀態），一併保留為可購買。
-  const rawPhase = String(state.turn_phase || '').toLowerCase();
-  const isPurchaseTurn = (rawPhase === 'action' || rawPhase === 'end') && isMyTurnState(state);
+  const isPurchaseTurn = inPurchasePhase(state) && isMyTurnState(state);
   controls.style.display = isPurchaseTurn ? 'flex' : 'none';
   if (!isPurchaseTurn) {
+    buyBtn.disabled = true;
+    summary.textContent = '';
     selectedPurchaseIndices.clear();
     closePurchaseConfirmModal();
     return;
@@ -2091,7 +2102,7 @@ function updatePurchaseSelectionControls(state = window.lastGameState || {}) {
     ? `已選 ${selection.cards.length} 張｜合計 ${purchaseCostText(selection.total)}｜${shortfall ? '還差 ' + shortfall : '可以購買'}`
     : latest ? `已購買：${latest}` : '';
   summary.title = summary.textContent;
-  if (rawPhase === 'action' && state.game_phase === 'main' && !pendingChoiceWaitText(state)) {
+  if (state.turn_phase === 'action' && !pendingChoiceWaitText(state)) {
     setPhaseActionMeta(actionHint(state, selection));
   }
   buyBtn.classList.toggle('purchase-blocked', !!shortfall);
@@ -5011,6 +5022,7 @@ async function render(state) {
 
   const me = state.players?.find(p => p.id === playerId) || null;
   const inBaseSelection = state.game_phase === 'base_selection';
+  const waitingForOtherBaseSelections = inBaseSelection && !state.pending_base_choices?.[playerId];
   const businessNetworkState = renderBusinessNetworkResult(state);
   if (businessNetworkState.type === 'idle') {
     lastBusinessNetworkResultKey = null;
@@ -5065,7 +5077,7 @@ async function render(state) {
     const waitText = pendingChoiceWaitText(state);
     const stepLabel = phaseLabel === '事件結算' ? '開始行動階段' : phaseLabel === '行動' ? '結束行動' : phaseLabel === '購買' ? '結束回合' : '結束目前步驟';
     if (inBaseSelection) {
-      setPhaseActionMeta(state.pending_base_choices?.[playerId] ? '請選擇根據地' : '等待其他玩家選擇根據地');
+      setPhaseActionMeta(waitingForOtherBaseSelections ? '等待其他玩家選擇根據地' : '請選擇根據地');
     } else if (state.winner) {
       setPhaseActionMeta('遊戲結束');
     } else if (waitText || !isMyTurn || phaseLabel !== '行動') {
@@ -5140,8 +5152,10 @@ async function render(state) {
           return cardActionLegality(cardIndex).reason || '目前無法使用這張卡牌。';
         }
         if (canPlay) {
-          const info = cardPresentation(cardName);
-          return mode === 'action' ? `行動：${info?.effect_text || '查看卡面效果'}` : `資源：${handResourceLabel(info)}（牌面值，不含時代加成）`;
+          const info = cardPresentation(cardName) || {};
+          if (mode === 'resource') return `資源：${handResourceLabel(info)}（牌面值，不含時代加成）`;
+          const effect = supportVariantEffectText(info, me.hand_variants?.[cardIndex]) || info.effect_text;
+          return `行動：${effect || '查看卡面效果'}`;
         }
         if (mode === 'action' && REACTION_ONLY_ACTION_CARDS.has(cardName)) {
           return `${cardName}的取消能力只能被動觸發：當其他玩家打出可取消的卡牌時會自動跳出反應視窗。`;
@@ -5207,6 +5221,8 @@ async function render(state) {
   if (purchaseStaticDiv && purchaseRandomDiv) {
     purchaseStaticDiv.innerHTML = '';
     purchaseRandomDiv.innerHTML = '';
+    const purchaseOpen = inPurchasePhase(state);
+    const isMyPurchaseTurn = isMyTurnState(state);
     (state.purchase_area || []).forEach((card, i) => {
       const isStatic = i < 6;
       const isSupport = /奧援/.test(card);
@@ -5221,9 +5237,6 @@ async function render(state) {
       // purchase_area 前段、共用 static_purchase_supply 計數。伺服器
       // buy_cards() 一律拒絕，這裡同步擋掉勾選，避免玩家先勾選才在送出時才看到錯誤。
       const isDisruptionOnly = card === '分神' || card === '內鬥';
-      const purchasePhase = String(state.turn_phase || '').toLowerCase();
-      const inPurchasePhase = purchasePhase === 'action' || purchasePhase === 'end';
-      const isMyPurchaseTurn = isMyTurnState(state);
       const hasMyPendingChoice = !!(state.pending_choice && me && state.pending_choice.player_id === me.id);
       const purchaseCost = state.purchase_area_costs?.[i] || {money: 0, propaganda: 0};
       const costParts = [];
@@ -5233,11 +5246,11 @@ async function render(state) {
       const restriction = state.purchase_area_restrictions?.[i];
       const soldOut = isStatic && !(staticSupply > 0);
       const blocked = isDisruptionOnly || soldOut || !!restriction;
-      const canSelect = !blocked && inPurchasePhase && isMyPurchaseTurn && !hasMyPendingChoice;
+      const canSelect = !blocked && purchaseOpen && isMyPurchaseTurn && !hasMyPendingChoice;
       const selectTitle = restriction || (isDisruptionOnly
         ? '分神／內鬥不可直接購買，只能透過能力或卡牌效果放入牌庫。'
-        : !inPurchasePhase
-          ? '目前不是行動階段，無法購買。'
+        : !purchaseOpen
+          ? '目前不在購買階段。'
           : !isMyPurchaseTurn
             ? '等待當前玩家購買。'
             : hasMyPendingChoice
@@ -5256,6 +5269,8 @@ async function render(state) {
       const offer = shortfall ? `選入 · 差 ${shortfall}` : '可負擔 · 選入';
       const reason = isDisruptionOnly ? '不可買 · 效果限定' : soldOut ? '已售完'
         : restriction ? `不可買 · ${restriction.split('：')[0]}`
+        : state.game_phase === 'finished' ? '對局已結束'
+        : waitingForOtherBaseSelections ? '等待其他玩家' : inBaseSelection ? '先選根據地'
         : !isMyPurchaseTurn ? '等輪到你再選' : hasMyPendingChoice ? '先完成選擇' : '尚未開放購買';
       const buttonLabel = canSelect ? (isSelected ? '取消選擇' : offer) : reason;
       const remainingHtml = isStatic

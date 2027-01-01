@@ -135,6 +135,10 @@ test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", a
   await page.click("#purchaseReceipt");
   expect(await page.innerText("#unavailableActionMessage")).toContain("資本家、資助者");
   await page.click("#closeUnavailableActionModalIcon");
+  await page.reload();
+  await revision(page, 2);
+  await dismissAnnouncements(page);
+  expect(await page.innerText("#phaseActionMeta")).toContain("可繼續出牌");
   await page.click("#advanceStepBtn");
   expect(await page.isVisible("#lrConfirmModal")).toBe(false);
   await revision(page, 3);
@@ -212,6 +216,19 @@ test.each([false, true])("cancelled first play preserves the end warning and lat
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("drawing an identical replacement still counts as playing a card", async () => {
+  const { page, me } = await deal(browser, server.url, ["領導"]);
+  me().deck.draw_pile = [new Card("領導", "action")];
+  me().resources = { money: 0, propaganda: 0 };
+  await page.click(`${handCard(0)} [data-card-mode="action"]`);
+  await revision(page, 1);
+  expect(me().hand.map(card => card.name)).toEqual(["領導"]);
+  expect(await page.innerText("#phaseActionMeta")).toContain("可繼續出牌");
+  await page.click("#advanceStepBtn");
+  expect(await page.isVisible("#lrConfirmModal")).toBe(false);
+  await revision(page, 2);
+}, 20_000);
+
 test("faction-blocked cards stay red when funded and movement needs a legal origin", async () => {
   const { page, session, me, errors } = await deal(browser, server.url, ["交通經驗丙"]);
   const game = session.game;
@@ -281,6 +298,18 @@ test("purchase focus keeps the hint above play, B selects, Y previews the purcha
   expect(sends).toEqual([]);
   expect(errors).toEqual([]);
 }, 30_000);
+
+test("support action hints match the printed tier-II regions on both variants", async () => {
+  const { page, session, me } = await deal(browser, server.url, ["英美奧援", "英美奧援"]);
+  me().hand[1] = session.game._make_support_card("英美奧援", 1);
+  await page.reload();
+  const regions = ["歐洲/天方", "東洋/臺灣"];
+  for (const [i, pair] of regions.entries()) {
+    const title = await page.getAttribute(`${handCard(i)} [data-card-mode="action"]`, "title");
+    expect(title).toContain(`II級（${pair}其一主導）`);
+    expect(title).not.toContain(regions[1 - i]);
+  }
+}, 20_000);
 
 test("ordinary aid X requires explicit confirmation; B, disabled controls and modal shortcuts never discard", async () => {
   const { page, press, sends, me, errors } = await deal(browser, server.url, ["歐洲奧援", "資助者"]);

@@ -45,14 +45,14 @@
   const labels = { all: '全部訊息', activity: '動態', chat: '聊天' };
   const MAX_ROWS = 200;
   const rows = [];
-  const unread = { activity: 0, chat: 0 };
+  const unread = { activity: new Set(), chat: new Set() };
   let filter = 'all';
   let following = true;
   let composing = false;
 
   function showCounts() {
     for (const badge of badges) {
-      const count = unread[badge.dataset.unread];
+      const count = unread[badge.dataset.unread].size;
       badge.textContent = count > 99 ? '99+' : count || '';
     }
   }
@@ -62,8 +62,8 @@
   }
 
   function markRead() {
-    if (matches('activity')) unread.activity = 0;
-    if (matches('chat')) unread.chat = 0;
+    if (matches('activity')) unread.activity.clear();
+    if (matches('chat')) unread.chat.clear();
     showCounts();
   }
 
@@ -122,14 +122,18 @@
     const visible = matches(kind) && log.clientHeight > 0;
     if (visible) following = atEnd();
     rows.push(row);
-    if (rows.length > MAX_ROWS) rows.shift().remove();
+    if (rows.length > MAX_ROWS) {
+      const oldest = rows.shift();
+      unread[oldest.dataset.kind].delete(oldest);
+      oldest.remove();
+    }
     if (matches(kind)) log.append(row);
     if (visible && following) {
       log.scrollTop = log.scrollHeight;
     } else {
-      unread[kind]++;
-      showCounts();
+      unread[kind].add(row);
     }
+    showCounts();
   }
 
   // HTML maxlength counts UTF-16 units, but room sockets count trimmed Unicode code points.
@@ -195,7 +199,8 @@
 
   function reset() {
     rows.length = 0;
-    unread.activity = unread.chat = 0;
+    unread.activity.clear();
+    unread.chat.clear();
     showCounts();
     input.blur();
     input.value = '';

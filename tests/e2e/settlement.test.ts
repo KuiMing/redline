@@ -85,6 +85,8 @@ async function checkSettlement(page: Page, winner: string, allies: string[], cur
 async function reviewBoard(page: Page) {
   await page.locator("#victoryMinimizeBtn").click({ timeout: 3_000 });
   await page.locator("#victoryModal").waitFor({ state: "hidden" });
+  expect(await page.locator(".purchase-card-select-button:enabled").count()).toBe(0);
+  expect(await page.isVisible("#purchaseSelectionControls")).toBe(false);
   await page.locator("#victoryBadge").click();
   await page.locator("#victoryModal").waitFor();
 }
