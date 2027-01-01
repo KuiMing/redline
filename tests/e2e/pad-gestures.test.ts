@@ -154,6 +154,40 @@ test("turn guidance highlights the only affordable card and keeps preview separa
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("turn guidance keeps keyboard focus in card previews until Escape", async () => {
+  const { page, sends, errors } = await deal(browser, server.url, ["追隨者"]);
+  const preview = page.locator("#cardPreviewModal");
+  for (const name of ["內鬥", "宣傳家"]) {
+    const card = page.locator(`#purchaseStatic [data-card-name="${name}"]`);
+    await card.press("Enter");
+    await preview.waitFor();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      await page.keyboard.press("Enter");
+      expect(await preview.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      expect(await page.innerText("#purchaseSelectionSummary")).toBe("");
+      expect(sends).toEqual([]);
+    }
+    await page.keyboard.press("Escape");
+    expect(await preview.isVisible()).toBe(false);
+    expect(await card.evaluate(el => el === document.activeElement)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("turn guidance does not promise resources from a hand of only 內鬥", async () => {
+  const { page, me, session } = await deal(browser, server.url, ["內鬥"]);
+  me().resources = { money: 0, propaganda: 1 };
+  const game = session.game;
+  for (let i = 6; i < game.purchase_area.length; i++) game.purchase_area[i] = game._make_support_card("歐洲奧援");
+  await page.reload();
+  await page.locator("#eventRevealModal").waitFor();
+  await dismissAnnouncements(page);
+  const hint = await page.innerText("#phaseActionMeta");
+  expect(hint).not.toContain("出牌補足資源");
+  expect(hint).toContain("目前沒有可買的牌。結束行動會清空剩餘資源");
+}, 30_000);
+
 test("turn guidance tracks a mixed purchase, cancellation and a safe handoff", async () => {
   const { page, sends, me, errors } = await deal(browser, server.url, ["樂捐者", "追隨者"]);
   const resource = page.locator(`${handCard(0)} [data-card-mode="resource"]`);

@@ -1276,9 +1276,14 @@ function renderCardFace(cardName, zone, isStatic = false, compact = false, count
     </div>`;
 }
 
+let cardPreviewReturnFocus = null;
+
 function closeCardPreview() {
   const overlay = document.getElementById('cardPreviewModal');
-  if (overlay) overlay.style.display = 'none';
+  if (!overlay || overlay.style.display === 'none') return;
+  overlay.style.display = 'none';
+  if (cardPreviewReturnFocus?.isConnected) cardPreviewReturnFocus.focus({preventScroll: true});
+  cardPreviewReturnFocus = null;
 }
 
 function selectCardDetail(cardElement) {
@@ -1296,10 +1301,23 @@ function selectCardDetail(cardElement) {
 
   preview.innerHTML = renderCardFace(cardName, zone, isStatic, false, countText, variantInfo);
   overlay.setAttribute('aria-label', `${cardName} 放大檢視`);
+  if (overlay.style.display !== 'flex') cardPreviewReturnFocus = document.activeElement;
   overlay.style.display = 'flex';
+  overlay.focus({preventScroll: true});
 }
 
 document.addEventListener('keydown', (event) => {
+  const preview = document.getElementById('cardPreviewModal');
+  if (preview?.style.display === 'flex') {
+    // The enlarged card has no controls. Keep Tab off the board behind it.
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      preview.focus({preventScroll: true});
+    } else if (event.key === 'Escape') {
+      closeCardPreview();
+    }
+    return;
+  }
   if (factionPickerModalOpen && event.key === 'Tab') {
     const focusable = Array.from(document.querySelectorAll('#factionPicker button:not([disabled]), #factionPicker [href], #factionPicker [tabindex]:not([tabindex="-1"])'))
       .filter(element => element instanceof HTMLElement && element.offsetParent !== null);
@@ -1320,7 +1338,6 @@ document.addEventListener('keydown', (event) => {
     selectCardDetail(event.target);
   }
   if (event.key === 'Escape') {
-    closeCardPreview();
     closeEventReveal();
     if (factionPickerModalOpen) closeFactionPickerModal();
   }
@@ -2094,8 +2111,9 @@ function actionHint(state, selection) {
     return `${example}「${name}」（${purchaseCostText(payment)}）。`
       + (hasHand ? '也可繼續出牌。' : '結束行動會清空剩餘資源。');
   }
-  if (me?.resources?.money || me?.resources?.propaganda) return hasHand
-    ? '目前沒有可買的牌，可先出牌補足資源。' : '目前沒有可買的牌。結束行動會清空剩餘資源。';
+  if (me?.resources?.money || me?.resources?.propaganda) {
+    return '目前沒有可買的牌。結束行動會清空剩餘資源。';
+  }
   if (!hasHand) return '手牌已用完，確認其他行動後可結束行動。';
   return turnContext?.acted ? '可繼續出牌，或按「結束行動」。' : '輪到你：先看手牌，選擇資源或行動。';
 }
